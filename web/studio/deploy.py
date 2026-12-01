@@ -24,6 +24,12 @@ patched = patched.replace(
     '<button id="library">我的书架</button>',
     '<button id="library">我的画册</button>',
 ).replace("<title>EBookPlatform · 云端书房</title>", "<title>E·BOOK · 企业画册</title>")
+button = '<button type="button" id="readerFullscreen" aria-pressed="false">全屏阅读</button>'
+if 'id="readerFullscreen"' not in patched:
+    reader_title = '<strong id="readTitle"></strong>'
+    if patched.count(reader_title) != 1:
+        parser.error("未找到唯一的阅读器工具栏。")
+    patched = patched.replace(reader_title, reader_title + button, 1)
 patched = re.sub(
     r"<!-- EBOOK STUDIO BEGIN -->.*?<!-- EBOOK STUDIO END -->\s*",
     "",
@@ -31,7 +37,10 @@ patched = re.sub(
     flags=re.S,
 )
 css = (directory / "studio.css").read_text(encoding="utf-8")
-script = (directory / "studio.js").read_text(encoding="utf-8")
+script = "\n".join(
+    (directory / file).read_text(encoding="utf-8")
+    for file in ("studio.js", "reader-fullscreen.js")
+)
 block = f"<!-- EBOOK STUDIO BEGIN -->\n<style>\n{css}</style>\n<script>\n{script}</script>\n<!-- EBOOK STUDIO END -->\n"
 patched = patched.replace("</head>", block + "</head>", 1)
 if patched == source:

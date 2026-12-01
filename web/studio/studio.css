@@ -179,3 +179,16 @@ body:has(> #shelf.studio-shelf:not([hidden])) > header { min-width: 0; }
     padding-right: clamp(8px, 2vw, 28px);
   }
 }
+
+#reader #readerFullscreen { min-height: 44px; white-space: nowrap; }
+#reader.reader-fullscreen {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+}
+#reader:fullscreen { height: 100%; }
+#reader.reader-fullscreen .readerbar { padding-block: 4px; }
+#reader.reader-fullscreen #readHint { display: none; }
