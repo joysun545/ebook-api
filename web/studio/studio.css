@@ -229,6 +229,18 @@ body:has(> #shelf.studio-shelf:not([hidden])) > header { min-width: 0; }
     height: 100%;
     margin: 0;
     padding: 0;
-    align-items: flex-start;
+    align-items: center;
+    background: transparent !important;
   }
+}
+
+
+html.ebook-fullscreen-scene,
+html.ebook-fullscreen-scene #reader.reader-fullscreen,
+html.ebook-fullscreen-scene #reader::backdrop {
+  background-color: var(--ebook-fullscreen-color, #18241e);
+  background-image: var(--ebook-fullscreen-image, none);
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
 }

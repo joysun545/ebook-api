@@ -1,7 +1,8 @@
 document.addEventListener('DOMContentLoaded', () => {
   const reader = document.getElementById('reader');
   const button = document.getElementById('readerFullscreen');
-  if (!reader || !button) return;
+  const viewport = document.getElementById('readViewport');
+  if (!reader || !button || !viewport) return;
 
   const viewportMeta = document.querySelector('meta[name="viewport"]');
   const originalViewport = viewportMeta?.content;
@@ -15,11 +16,26 @@ document.addEventListener('DOMContentLoaded', () => {
       : originalViewport;
     if (viewportMeta.content !== content) viewportMeta.content = content;
   }
+  function syncBackground() {
+    const root = document.documentElement;
+    const active = !reader.hidden && portraitTouch.matches &&
+      reader.classList.contains('reader-fullscreen');
+    root.classList.toggle('ebook-fullscreen-scene', active);
+    if (active) {
+      root.style.setProperty('--ebook-fullscreen-image', viewport.style.backgroundImage || 'none');
+      root.style.setProperty('--ebook-fullscreen-color', reader.style.backgroundColor || '#18241e');
+    } else {
+      root.style.removeProperty('--ebook-fullscreen-image');
+      root.style.removeProperty('--ebook-fullscreen-color');
+    }
+  }
+
   function sync() {
     const active = document.fullscreenElement === reader || fallback;
     const changed = reader.classList.contains('reader-fullscreen') !== active;
     reader.classList.toggle('reader-fullscreen', active);
     syncViewport(active);
+    syncBackground();
     button.textContent = active ? '退出全屏' : '全屏阅读';
     button.setAttribute('aria-pressed', String(active));
     if (changed && !reader.hidden) requestAnimationFrame(() => window.renderReader?.());
@@ -52,7 +68,6 @@ document.addEventListener('DOMContentLoaded', () => {
     sync();
   });
 
-  const viewport = document.getElementById('readViewport');
   let mousePress;
   viewport.addEventListener('pointerdown', event => {
     mousePress = undefined;
@@ -78,6 +93,9 @@ document.addEventListener('DOMContentLoaded', () => {
   });
   viewport.addEventListener('pointercancel', () => { mousePress = undefined; });
 
+  const sceneObserver = new MutationObserver(syncBackground);
+  sceneObserver.observe(viewport, {attributes: true, attributeFilter: ['style']});
+  sceneObserver.observe(reader, {attributes: true, attributeFilter: ['style']});
   document.addEventListener('fullscreenchange', sync);
   portraitTouch.addEventListener('change', sync);
   document.addEventListener('keydown', event => {
