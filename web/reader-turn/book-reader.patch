@@ -1,0 +1,11 @@
+--- a/book-reader.js
++++ b/book-reader.js
+@@ -74,7 +74,7 @@
+  const opts={duration,easing:'cubic-bezier(.36,.08,.2,1)',fill:'forwards'};
+  // Independent animations: book centering is translation only; one leaf rotates 180 degrees.
+  const motion=frame.animate([{transform:'translateX('+s.geo.offset+'px)'},{transform:'translateX('+targetOffset+'px)'}],opts);
+- const rotation=board.animate([{transform:'rotateY(0deg)'},{transform:'rotateY('+tr.angle+'deg)'}],opts);
++ const rotation=board.animate([{transform:'rotateY('+(tr.startAngle??0)+'deg)'},{transform:'rotateY('+tr.angle+'deg)'}],opts);
+  const finish=()=>{if(seq!==epoch)return;setTarget(s,at);render();};
+  active={animations:[motion,rotation],timer:setTimeout(finish,duration+180)};rotation.onfinish=finish;
+ };

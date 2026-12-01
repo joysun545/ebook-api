@@ -1,0 +1,15 @@
+--- a/book-structure.js
++++ b/book-structure.js
+@@ -57,7 +57,11 @@
+  const f=group.faces[0],units=f&&p.pages[f.sourceIndex].spread?2:1,w=Math.min(maxW,maxH*ar*units);return {pageWidth:w,width:w,height:w/(ar*units),offset:0,closed:false,visibleWidth:w};
+ }
+ function transition(from,to,mode,dir){
+- if(mode==='single')return {front:from.faces[0],back:null,base:[to.faces[0]],movingSide:dir>0?'right':'left',origin:dir>0?'left center':'right center',angle:dir>0?-180:180};
++ if(mode==='single'){
++  const forward=dir>0;
++  return {front:(forward?from:to).faces[0],back:null,base:[(forward?to:from).faces[0]],
++   movingSide:forward?'right':'left',origin:'left center',startAngle:forward?0:-180,angle:forward?-180:0};
++ }
+  const a=slots(from),b=slots(to);return dir>0?{front:a[1],back:b[0],base:[a[0],b[1]],movingSide:'right',origin:'left center',angle:-180}:{front:a[0],back:b[1],base:[b[0],a[1]],movingSide:'left',origin:'right center',angle:180};
+ }
+ function roleName(face){if(!face)return '';if(face.generated)return {'blank_front':'纯白封二','blank_back':'纯白封三','pair_before_spread':'跨页配对留白','pair_before_last':'末组配对留白','pair_before_back':'封三配对留白'}[face.reason]||'系统留白';return {cover:'封面',back:'封底',inside_front:'封二位置',inside_back:'封三位置',body:'正文'}[face.role]||'正文';}
