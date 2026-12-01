@@ -6,9 +6,11 @@ document.addEventListener('DOMContentLoaded', () => {
   let fallback = false;
   function sync() {
     const active = document.fullscreenElement === reader || fallback;
+    const changed = reader.classList.contains('reader-fullscreen') !== active;
     reader.classList.toggle('reader-fullscreen', active);
     button.textContent = active ? '退出全屏' : '全屏阅读';
     button.setAttribute('aria-pressed', String(active));
+    if (changed && !reader.hidden) requestAnimationFrame(() => window.renderReader?.());
   }
 
   function exit() {
@@ -37,6 +39,32 @@ document.addEventListener('DOMContentLoaded', () => {
     fallback = true;
     sync();
   });
+
+  const viewport = document.getElementById('readViewport');
+  let mousePress;
+  viewport.addEventListener('pointerdown', event => {
+    mousePress = undefined;
+    if (!reader.classList.contains('reader-fullscreen') || event.pointerType !== 'mouse' ||
+        event.button !== 0 || event.target.closest('button, a, input')) return;
+    mousePress = {id: event.pointerId, x: event.clientX, y: event.clientY};
+  });
+  viewport.addEventListener('pointermove', event => {
+    if (mousePress?.id === event.pointerId &&
+        Math.hypot(event.clientX - mousePress.x, event.clientY - mousePress.y) > 8) {
+      mousePress = undefined;
+    }
+  });
+  viewport.addEventListener('pointerup', event => {
+    const press = mousePress;
+    mousePress = undefined;
+    if (!press || press.id !== event.pointerId ||
+        !reader.classList.contains('reader-fullscreen') ||
+        Math.hypot(event.clientX - press.x, event.clientY - press.y) > 8) return;
+    const bounds = viewport.getBoundingClientRect();
+    const direction = event.clientX < bounds.left + bounds.width / 2 ? 'prev' : 'next';
+    document.getElementById(direction).click();
+  });
+  viewport.addEventListener('pointercancel', () => { mousePress = undefined; });
 
   document.addEventListener('fullscreenchange', sync);
   document.addEventListener('keydown', event => {

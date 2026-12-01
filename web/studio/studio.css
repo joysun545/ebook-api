@@ -203,5 +203,20 @@ body:has(> #shelf.studio-shelf:not([hidden])) > header { min-width: 0; }
   max-height: none;
 }
 #reader:fullscreen { height: 100%; }
-#reader.reader-fullscreen .readerbar { padding-block: 4px; }
-#reader.reader-fullscreen #readHint { display: none; }
+#reader.reader-fullscreen :is(.readerbar, #readHint, #toc),
+#reader.reader-fullscreen .readerfooter > :not(#readerFullscreen) { display: none; }
+#reader.reader-fullscreen .readerfooter {
+  position: absolute;
+  right: max(12px, env(safe-area-inset-right));
+  bottom: max(12px, env(safe-area-inset-bottom));
+  z-index: 5;
+  padding: 0;
+}
+#reader.reader-fullscreen #readerFullscreen {
+  min-height: 44px;
+  padding-inline: 12px;
+  border-color: rgb(255 255 255 / 45%);
+  border-radius: 9px;
+  background: rgb(19 32 27 / 67%);
+  color: #fff;
+}
