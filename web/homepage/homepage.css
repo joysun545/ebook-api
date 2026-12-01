@@ -1,0 +1,54 @@
+body.landing {
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+}
+body.landing > header.sitehead { flex: none; }
+body.landing > header.sitehead > nav > button.enter {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  grid-column: 1 / -1;
+  justify-self: start;
+}
+body.landing > main {
+  flex: 1;
+  display: grid;
+  min-height: 0;
+}
+body.landing > main > .editorial-hero {
+  box-sizing: border-box;
+  min-height: 0;
+  height: auto;
+  max-width: none;
+  width: 100%;
+  margin: 0;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: center;
+  gap: clamp(12px, 3vw, 44px);
+  padding: clamp(12px, 4vw, 64px);
+}
+body.landing > main .book-scene { min-width: 0; }
+@media (orientation: portrait) and (pointer: coarse), (orientation: portrait) and (max-width: 900px) {
+  body.landing > main > .editorial-hero {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(140px, 1fr);
+    padding: clamp(14px, 5vw, 44px);
+  }
+  body.landing > main .hero-copy h1 {
+    font-size: clamp(28px, min(8.5vw, 6dvh), 64px);
+    margin-block: 8px;
+    line-height: 1.18;
+  }
+  body.landing > main .hero-desc {
+    font-size: clamp(13px, 3.6vw, 21px);
+    margin-block: 8px;
+    line-height: 1.55;
+  }
+  body.landing > main .hero-foot { margin-top: 8px; }
+  body.landing > main .book-scene {
+    min-height: 0;
+    height: min(33dvh, 90vw);
+  }
+}
