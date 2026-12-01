@@ -1,5 +1,6 @@
 """Install the single-screen E·BOOK homepage into its template."""
 import argparse
+import base64
 import os
 from pathlib import Path
 import re
@@ -15,9 +16,12 @@ source = target.read_text(encoding="utf-8")
 if source.count("</head>") != 1 or 'class="sitehead"' not in source:
     parser.error("请选择 E·BOOK 首页模板。")
 
-hero = re.compile(r'(<main(?:\s[^>]*)?>\s*<section class="editorial-hero"[^>]*>.*?</section>).*?(</main>)', re.S)
-patched, sections = hero.subn(r"\1\2", source)
-patched = re.sub(r'<button class="hero-cta login-trigger"[^>]*>.*?</button>', '', patched, flags=re.S)
+hero = re.compile(r'(<main(?:\s[^>]*)?>)\s*<section class="editorial-hero"[^>]*>.*?</main>', re.S)
+directory = Path(__file__).resolve().parent
+artwork = base64.b64encode((directory / "corporate-catalogs.webp").read_bytes()).decode("ascii")
+hero_markup = (directory / "hero.html").read_text(encoding="utf-8").replace("{{ARTWORK}}", artwork)
+patched, sections = hero.subn(lambda match: match[1] + "\n" + hero_markup + "</main>", source)
+patched, titles = re.subn(r"<title>[^<]*</title>", "<title>E·BOOK · 企业宣传画册制作平台</title>", patched)
 patched = re.sub(r'<a href="#(?:possibilities|experience)"[^>]*>.*?</a>', '', patched, flags=re.S)
 patched, entries = re.subn(
     r'(<button\b[^>]*class="enter login-trigger"[^>]*>).*?(</button>)',
@@ -25,7 +29,7 @@ patched, entries = re.subn(
     patched,
     flags=re.S,
 )
-if (sections, entries) != (1, 1):
+if (sections, entries, titles) != (1, 1, 1):
     parser.error("首页主视觉或登录入口结构与预期不符，已停止。")
 patched = re.sub(
     r"<!-- EBOOK HOME BEGIN -->.*?<!-- EBOOK HOME END -->\s*",
