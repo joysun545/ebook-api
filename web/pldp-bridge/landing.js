@@ -52,6 +52,12 @@
         const account = await call(id + '/consume/', 'POST');
         if (generation !== run) return;
         current = null;
+        if (account.state === 'registration_required') {
+          qr.hidden = link.hidden = true;
+          status.textContent = '微信身份已验证。首次使用 E·BOOK 需申请企业注册，申请入口尚未开放。';
+          return;
+        }
+        if (!account.redirect) throw Error('登录未完成，请重新授权。');
         location.replace(account.redirect);
         return;
       }

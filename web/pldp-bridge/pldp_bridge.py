@@ -7,11 +7,13 @@ import requests
 from django.conf import settings
 from django.contrib.auth.models import User
 from django.db import transaction
+from django.utils.crypto import salted_hmac
 
 from .domain import RuleError
 from .models import Profile
 
 SESSION_KEY = "ebook_pldp_challenge"
+VERIFIED_IDENTITY_KEY = "ebook_verified_wechat_identity"
 
 
 def enabled():
@@ -51,21 +53,31 @@ def display_fields(result, mobile):
     return {"image": image}
 
 
-@transaction.atomic
-def account_for(identity):
+def verified_openid(identity):
     if not identity.get("appid") or identity["appid"] != settings.WX_APPID:
         raise RuleError("微信应用身份尚未匹配，请联系平台管理员", 503)
     openid = identity.get("openid")
     if not isinstance(openid, str) or not openid or len(openid) > 128:
         raise RuleError("微信身份核验失败", 403)
+    return openid
+
+
+def registration_identity(identity, openid):
+    return salted_hmac(
+        "ebook-enterprise-registration", f'{identity["appid"]}:{openid}',
+        algorithm="sha256",
+    ).hexdigest()
+
+
+@transaction.atomic
+def account_for(openid, organization):
     profile = Profile.objects.select_for_update().select_related("user").filter(openid=openid).first()
-    organization = identity.get("organization")
     if profile:
         if not profile.user.is_active:
             raise RuleError("账号已停用", 403)
         return profile.user
     if not organization:
-        raise RuleError("当前微信账号需要申请企业注册，申请入口尚未开放", 403)
+        return None
 
     user = User(username=f"wx_{uuid4().hex[:24]}", first_name="微信用户")
     user.set_unusable_password()

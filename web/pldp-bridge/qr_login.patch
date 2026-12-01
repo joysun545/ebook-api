@@ -8,11 +8,12 @@
  
  def token():
      if not settings.WX_APPID or not settings.WX_SECRET:
-@@ -59,23 +60,46 @@
+@@ -59,23 +60,58 @@
  def start(request):
      limit(request,'qr-start',20)
      if request.headers.get('Authorization'):raise RuleError('请在电脑浏览器打开登录窗口',400)
 -    scene=secrets.token_hex(16);image=make_code(scene)
++    request.session.pop(pldp_bridge.VERIFIED_IDENTITY_KEY, None)
 +    scene = secrets.token_hex(16)
 +    bridge = None
 +    if pldp_bridge.enabled():
@@ -50,7 +51,8 @@
 +            identity = pldp_bridge.call("redeem", {"handle": bridge["handle"]})
 +            if identity["state"] != "approved":
 +                raise RuleError("登录未确认或已失效", 409)
-+            user = pldp_bridge.account_for(identity)
++            openid = pldp_bridge.verified_openid(identity)
++            user = pldp_bridge.account_for(openid, identity.get("organization"))
 +            request.session.pop(pldp_bridge.SESSION_KEY, None)
 +        elif status(c) == "approved" and c.user and c.user.is_active:
 +            user = c.user
@@ -58,6 +60,16 @@
 +            raise RuleError("登录未确认或已失效", 409)
 +        c.state = "consumed"
 +        c.save(update_fields=["state"])
++        if user is None:
++            request.session.cycle_key()
++            request.session[pldp_bridge.VERIFIED_IDENTITY_KEY] = {
++                "identity_key": pldp_bridge.registration_identity(identity, openid),
++                "verified_at": timezone.now().isoformat(),
++            }
++            response = JsonResponse({"state": "registration_required"})
++            response["Cache-Control"] = "no-store"
++            return response
++        request.session.pop(pldp_bridge.VERIFIED_IDENTITY_KEY, None)
          login(request,user,backend='django.contrib.auth.backends.ModelBackend')
          return JsonResponse({'redirect':destination(user)})
  @api(('POST',),public=True)
