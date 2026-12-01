@@ -3,11 +3,23 @@ document.addEventListener('DOMContentLoaded', () => {
   const button = document.getElementById('readerFullscreen');
   if (!reader || !button) return;
 
+  const viewportMeta = document.querySelector('meta[name="viewport"]');
+  const originalViewport = viewportMeta?.content;
+  const portraitTouch = matchMedia('(orientation: portrait) and (pointer: coarse), (orientation: portrait) and (max-width: 700px)');
   let fallback = false;
+
+  function syncViewport(active) {
+    if (!viewportMeta || !originalViewport) return;
+    const content = active && portraitTouch.matches
+      ? originalViewport.replace(/,?\s*viewport-fit=[^,]+/i, '') + ', viewport-fit=cover'
+      : originalViewport;
+    if (viewportMeta.content !== content) viewportMeta.content = content;
+  }
   function sync() {
     const active = document.fullscreenElement === reader || fallback;
     const changed = reader.classList.contains('reader-fullscreen') !== active;
     reader.classList.toggle('reader-fullscreen', active);
+    syncViewport(active);
     button.textContent = active ? '退出全屏' : '全屏阅读';
     button.setAttribute('aria-pressed', String(active));
     if (changed && !reader.hidden) requestAnimationFrame(() => window.renderReader?.());
@@ -67,6 +79,7 @@ document.addEventListener('DOMContentLoaded', () => {
   viewport.addEventListener('pointercancel', () => { mousePress = undefined; });
 
   document.addEventListener('fullscreenchange', sync);
+  portraitTouch.addEventListener('change', sync);
   document.addEventListener('keydown', event => {
     if (fallback && event.key === 'Escape') exit();
   });
