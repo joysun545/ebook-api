@@ -25,11 +25,11 @@ patched = patched.replace(
     '<button id="library">我的画册</button>',
 ).replace("<title>EBookPlatform · 云端书房</title>", "<title>E·BOOK · 企业画册</title>")
 button = '<button type="button" id="readerFullscreen" aria-pressed="false">全屏阅读</button>'
-if 'id="readerFullscreen"' not in patched:
-    reader_title = '<strong id="readTitle"></strong>'
-    if patched.count(reader_title) != 1:
-        parser.error("未找到唯一的阅读器工具栏。")
-    patched = patched.replace(reader_title, reader_title + button, 1)
+patched = patched.replace(button, "")
+next_page = '<button id="next">下一页 →</button>'
+if patched.count(next_page) != 1 or 'id="readerFullscreen"' in patched:
+    parser.error("未找到唯一的阅读器翻页工具栏。")
+patched = patched.replace(next_page, next_page + button, 1)
 patched = re.sub(
     r"<!-- EBOOK STUDIO BEGIN -->.*?<!-- EBOOK STUDIO END -->\s*",
     "",

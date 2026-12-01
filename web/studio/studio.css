@@ -180,7 +180,20 @@ body:has(> #shelf.studio-shelf:not([hidden])) > header { min-width: 0; }
   }
 }
 
-#reader #readerFullscreen { min-height: 44px; white-space: nowrap; }
+#reader .readerfooter { flex-wrap: wrap; gap: 6px 12px; }
+#reader #readerFullscreen {
+  min-height: 44px;
+  padding-inline: 9px;
+  border-color: #b5c9b9;
+  background: #f6faf5;
+  color: #264c37;
+  white-space: nowrap;
+}
+@media (max-width: 390px) {
+  #reader .readerfooter { column-gap: 5px; }
+  #reader .readerfooter button { padding-inline: 6px; font-size: 12px; }
+  #reader #readProgress { font-size: 12px; }
+}
 #reader.reader-fullscreen {
   position: fixed;
   inset: 0;
