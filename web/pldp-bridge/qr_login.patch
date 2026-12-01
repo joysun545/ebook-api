@@ -1,0 +1,63 @@
+--- a/books/qr_login.py
++++ b/books/qr_login.py
+@@ -10,6 +10,7 @@
+ from .models import LoginChallenge,WechatCredential
+ from .views import api,data,limit
+ from .domain import RuleError
++from . import pldp_bridge
+ 
+ def token():
+     if not settings.WX_APPID or not settings.WX_SECRET:
+@@ -59,23 +60,46 @@
+ def start(request):
+     limit(request,'qr-start',20)
+     if request.headers.get('Authorization'):raise RuleError('请在电脑浏览器打开登录窗口',400)
+-    scene=secrets.token_hex(16);image=make_code(scene)
++    scene = secrets.token_hex(16)
++    bridge = None
++    if pldp_bridge.enabled():
++        mobile = request.GET.get("mode") == "mobile"
++        bridge = pldp_bridge.call("start", {"mobile": mobile})
++        display = pldp_bridge.display_fields(bridge, mobile)
++        request.session[pldp_bridge.SESSION_KEY] = {"id": scene, "handle": bridge["handle"]}
++    else:
++        display = {"image": make_code(scene)}
+     nonce=request.session.get('qr_browser') or secrets.token_urlsafe(32)
+     request.session['qr_browser']=nonce
+     LoginChallenge.objects.filter(expires_at__lt=timezone.now()-timedelta(days=1)).delete()
+-    c=LoginChallenge.objects.create(id=scene,browser_hash=hashlib.sha256(nonce.encode()).hexdigest(),expires_at=timezone.now()+timedelta(minutes=3))
+-    response=JsonResponse({'id':c.id,'image':image,'expires_at':c.expires_at.isoformat(),'code':scene[:4].upper()})
++    c=LoginChallenge.objects.create(state="bridge" if bridge else "pending", id=scene,browser_hash=hashlib.sha256(nonce.encode()).hexdigest(),expires_at=timezone.now()+timedelta(minutes=3))
++    response=JsonResponse({'id':c.id,**display,'expires_at':c.expires_at.isoformat(),'code':scene[:4].upper()})
+     response['Cache-Control']='no-store';return response
+ @api(public=True)
+ def poll(request,pk):
+     c=own_challenge(request,pk)
+-    r=JsonResponse({'state':status(c)});r['Cache-Control']='no-store';return r
++    state = status(c)
++    bridge = request.session.get(pldp_bridge.SESSION_KEY, {})
++    if bridge.get("id") == pk and state == "bridge":
++        state = pldp_bridge.call("redeem", {"handle": bridge["handle"], "peek": True})["state"]
++    r=JsonResponse({'state':state});r['Cache-Control']='no-store';return r
+ @api(('POST',),public=True)
+ def consume(request,pk):
+     with transaction.atomic():
+         c=own_challenge(request,pk)
+-        if status(c)!='approved' or not c.user or not c.user.is_active:raise RuleError('登录未确认或已失效',409)
+-        c.state='consumed';c.save(update_fields=['state']);user=c.user
++        bridge = request.session.get(pldp_bridge.SESSION_KEY, {})
++        if bridge.get("id") == pk and status(c) == "bridge":
++            identity = pldp_bridge.call("redeem", {"handle": bridge["handle"]})
++            if identity["state"] != "approved":
++                raise RuleError("登录未确认或已失效", 409)
++            user = pldp_bridge.account_for(identity)
++            request.session.pop(pldp_bridge.SESSION_KEY, None)
++        elif status(c) == "approved" and c.user and c.user.is_active:
++            user = c.user
++        else:
++            raise RuleError("登录未确认或已失效", 409)
++        c.state = "consumed"
++        c.save(update_fields=["state"])
+         login(request,user,backend='django.contrib.auth.backends.ModelBackend')
+         return JsonResponse({'redirect':destination(user)})
+ @api(('POST',),public=True)
