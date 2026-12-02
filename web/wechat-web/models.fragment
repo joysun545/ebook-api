@@ -1,5 +1,0 @@
-
-
-class WebsiteIdentity(models.Model):
-    key = models.CharField(max_length=68, primary_key=True)
-    user = models.OneToOneField(User, on_delete=models.CASCADE)

@@ -4,8 +4,6 @@ document.addEventListener('DOMContentLoaded', () => {
   if (!match || !button) return;
 
   const signIn = document.getElementById('readerShareSignIn');
-  const loginURL = () => '/ebook/login/wechat/?next=' + encodeURIComponent(location.pathname + '#page=' + readIndex);
-  document.getElementById('readerSignup')?.addEventListener('click', () => location.assign(loginURL()));
   button.hidden = false;
   button.addEventListener('click', async () => {
     button.disabled = true;
@@ -16,7 +14,8 @@ document.addEventListener('DOMContentLoaded', () => {
         headers: csrf ? {'X-CSRFToken': decodeURIComponent(csrf.slice('ebook_csrf='.length))} : {},
       });
       if (response.status === 401) {
-        signIn.querySelector('a').href = loginURL();
+        const returnTo = location.pathname + '#page=' + readIndex;
+        signIn.querySelector('a').href = '/ebook/?login=1&next=' + encodeURIComponent(returnTo);
         signIn.showModal();
         return;
       }

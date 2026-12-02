@@ -12,16 +12,10 @@ entry = (
     '<nav aria-label="创作权限审核" style="padding:12px 5vw;background:#f3f4ee">'
     '<a id="creatorReviewLink" href="/ebook/console/creator-applications/">创作权限审核</a></nav>'
 )
-binding = '<a id="websiteWechatBind" href="/ebook/login/wechat/?bind=1">绑定微信网页登录</a>'
-entry = entry.replace('</nav>', ' · ' + binding + '</nav>')
-if 'id="websiteWechatBind"' in source:
+if 'id="creatorReviewLink"' in source:
     print(f'已应用 {args.template}')
 else:
-    if 'id="creatorReviewLink"' in source:
-        pattern = r'(<a id="creatorReviewLink"[^>]*>[^<]*</a>)'
-        updated, count = re.subn(pattern, lambda match: match[0] + ' · ' + binding, source, count=1)
-    else:
-        updated, count = re.subn(r'<body\b[^>]*>', lambda match: match[0] + entry, source,
+    updated, count = re.subn(r'<body\b[^>]*>', lambda match: match[0] + entry, source,
                              count=1, flags=re.IGNORECASE)
     if count != 1:
         parser.error('管理工作台模板缺少 body 标签。')
