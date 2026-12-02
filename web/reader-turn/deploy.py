@@ -1,4 +1,4 @@
-"""Patch the served reader scripts and version their template URLs."""
+"""Patch the served reader assets and version their template URLs."""
 import argparse
 import os
 from pathlib import Path
@@ -15,45 +15,52 @@ args = parser.parse_args()
 directory = Path(__file__).resolve().parent
 template = args.template.resolve(strict=True)
 html = template.read_text(encoding="utf-8")
-version = "turn=back1"
+version = "turn=closed1"
 
 with tempfile.TemporaryDirectory(prefix="ebook-reader-turn-check-") as folder:
     work = Path(folder)
     updates = {}
-    for name in ("book-structure", "book-reader"):
-        asset = (args.static_root / "ebook" / f"{name}.js").resolve(strict=True)
+    assets = {
+        "book-structure.js": ("book-structure.patch",),
+        "book-reader.js": ("book-reader.patch", "closed-reader.patch"),
+        "book-reader.css": ("closed-reader-css.patch",),
+    }
+    for name, patches in assets.items():
+        asset = (args.static_root / "ebook" / name).resolve(strict=True)
         candidate = work / asset.name
         shutil.copy2(asset, candidate)
-        patch = (directory / f"{name}.patch").read_bytes()
-        command = ["patch", "--batch"]
-        applied = subprocess.run(
-            [*command, "--forward", "--dry-run", str(candidate)],
-            input=patch, capture_output=True
-        )
-        if applied.returncode == 0:
-            subprocess.run([*command, "--forward", str(candidate)], input=patch, check=True)
-        else:
-            reverse = subprocess.run(
-                [*command, "-R", "--dry-run", str(candidate)], input=patch, capture_output=True
+        for patch_name in patches:
+            patch = (directory / patch_name).read_bytes()
+            command = ["patch", "--batch", "--fuzz=0"]
+            applied = subprocess.run(
+                [*command, "--forward", "--dry-run", str(candidate)],
+                input=patch, capture_output=True
             )
-            if reverse.returncode:
-                parser.error(f"线上脚本与补丁版本不匹配 {asset}")
+            if applied.returncode == 0:
+                subprocess.run([*command, "--forward", str(candidate)], input=patch, check=True)
+            else:
+                reverse = subprocess.run(
+                    [*command, "-R", "--dry-run", str(candidate)], input=patch, capture_output=True
+                )
+                if reverse.returncode:
+                    parser.error(f"线上资源与补丁 {patch_name} 版本不匹配 {asset}")
         if candidate.read_bytes() != asset.read_bytes():
             updates[asset] = candidate.read_bytes()
 
-        pattern = rf"""(<script\b[^>]*\bsrc=["'][^>]*?ebook/{name}\.js(?:['"]\s*%\}})?)(\?[^"']*)?(?=["'])"""
+        tag, attr = ("link", "href") if name.endswith(".css") else ("script", "src")
+        pattern = rf"""(<{tag}\b[^>]*\b{attr}=["'][^>]*?ebook/{re.escape(name)}(?:['"]\s*%\}})?)(\?[^"']*)?(?=["'])"""
         def version_url(match):
             query = (match[2] or "?")[1:]
             fields = [field for field in query.split("&") if field and not field.startswith("turn=")]
             return match[1] + "?" + "&".join([*fields, version])
         html, count = re.subn(pattern, version_url, html)
         if count != 1:
-            parser.error(f"未找到唯一的脚本引用 {name}")
+            parser.error(f"未找到唯一的资源引用 {name}")
 
     if html != template.read_text(encoding="utf-8"):
         updates[template] = html.encode("utf-8")
     if not updates or not args.apply:
-        print("已应用" if not updates else "模板和脚本检查通过")
+        print("已应用" if not updates else "模板和资源检查通过")
     else:
         backup = Path(tempfile.mkdtemp(prefix="ebook-reader-turn-backup-", dir=template.parent))
         for target in updates:

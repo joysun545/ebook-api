@@ -1,0 +1,33 @@
+--- a/book-reader.js
++++ b/book-reader.js
+@@ -33,9 +33,13 @@
+  const frame=element('div','bf-spread'+(s.mode==='double'?' bf-double':' bf-single'));
+  frame.style.cssText='width:'+s.geo.width+'px;height:'+s.geo.height+'px;transform:translateX('+s.geo.offset+'px)';
+  (base|| (s.mode==='double'?F.slots(s.g):s.g.faces)).forEach((f,i)=>positionFace(f,i,s,frame));
+- if(!base&&s.mode==='double'){
+-  if(s.geo.closed){frame.classList.add('bf-closed',s.g.kind==='closed_front'?'bf-front-cover':'bf-back-cover');}
+-  else {const spine=element('div','bf-spine');spine.style.left=s.geo.pageWidth+'px';frame.appendChild(spine);}
++ if(!base){
++  const role=s.g.faces[0].role;
++  if(s.geo.closed||(s.mode==='single'&&(role==='cover'||role==='back'))){
++   frame.classList.add('bf-closed',role==='cover'?'bf-front-cover':'bf-back-cover');
++  }else if(s.mode==='double'){
++   const spine=element('div','bf-spine');spine.style.left=s.geo.pageWidth+'px';frame.appendChild(spine);
++  }
+  }
+  return frame;
+ }
+@@ -56,6 +60,13 @@
+ const oldOpen=openReader;
+ openReader=function(d,key){clearMotion();cursor=null;current=null;oldOpen(d,key);};
+ renderReader=render;
++$('zoomReset').onclick=()=>{
++ if(!readData||$('reader').hidden)return;
++ readIndex=0;
++ cursor=null;
++ $('toc').hidden=true;
++ render();
++};
+ turn=function(dir){
+  if(turning||!current||!readData)return;dir=dir>0?1:-1;const s=current,at=s.index+dir,to=s.list[at];if(!to)return;
+  const effect=readData.settings.effect,animate=['book','lift'].includes(effect)&&zoom===1&&typeof $('readStage').animate==='function'&&!matchMedia('(prefers-reduced-motion: reduce)').matches;

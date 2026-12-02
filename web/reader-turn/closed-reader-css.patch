@@ -1,0 +1,12 @@
+--- a/book-reader.css
++++ b/book-reader.css
+@@ -9,6 +9,9 @@
+ .bf-closed>.bf-page{overflow:visible;box-shadow:0 19px 30px #0005,3px 4px 0 #686356;border:1px solid #26262644;border-radius:2px 5px 5px 2px}
+ .bf-closed>.bf-page:after{content:'';position:absolute;left:4px;right:-7px;bottom:-7px;height:7px;background:repeating-linear-gradient(0deg,#ddd9cd 0,#fffdf5 1px,#bfbbaa 2px);transform:skewX(35deg);box-shadow:0 1px 2px #0005}
+ .bf-closed>.bf-page:before{content:'';position:absolute;right:-7px;top:4px;bottom:0;width:7px;background:repeating-linear-gradient(90deg,#ddd9cd 0,#fffdf5 1px,#bfbbaa 2px);transform:skewY(35deg)}
++.bf-back-cover>.bf-page{box-shadow:0 19px 30px #0005,-3px 4px 0 #686356;border-radius:5px 2px 2px 5px}
++.bf-back-cover>.bf-page:after{left:-7px;right:4px;transform:skewX(-35deg)}
++.bf-back-cover>.bf-page:before{left:-7px;right:auto;transform:skewY(-35deg)}
+ .bf-front-cover .bf-surface:after,.bf-back-cover .bf-surface:after{content:'';position:absolute;left:0;top:0;bottom:0;width:15px;background:linear-gradient(90deg,#0006,#fff2 45%,#0001 70%,transparent);pointer-events:none;z-index:4}
+ .bf-back-cover .bf-surface:after{left:auto;right:0;transform:scaleX(-1)}
+ .bf-leaf{position:absolute;top:0;z-index:4;transform-style:preserve-3d;will-change:transform}
