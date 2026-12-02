@@ -28,11 +28,14 @@ button = '<button type="button" id="readerFullscreen" aria-pressed="false">全�
 share_button = '<button type="button" id="readerShare" hidden>分享</button>'
 share_sign_in = (
     '<dialog id="readerShareSignIn" aria-labelledby="readerShareSignInTitle">'
-    '<h2 id="readerShareSignInTitle">请先使用微信登录，再分享这本画册</h2>'
-    '<a class="button primary" href="/ebook/?login=1">微信登录</a>'
+    '<h2 id="readerShareSignInTitle">请先{% if local_login_only %}使用 E·BOOK 账号{% else %}使用微信{% endif %}登录，再分享这本画册</h2>'
+    '<a class="button primary" href="/ebook/?login=1">{% if local_login_only %}账号登录{% else %}微信登录{% endif %}</a>'
     '<form method="dialog"><button>关闭</button></form></dialog>'
 )
-patched = patched.replace(share_button, "").replace(share_sign_in, "")
+patched = re.sub(
+    r'<dialog id="readerShareSignIn"[^>]*>.*?</dialog>', '', patched, flags=re.S,
+)
+patched = patched.replace(share_button, "")
 patched = patched.replace(button, "")
 next_page = '<button id="next">下一页 →</button>'
 if patched.count(next_page) != 1 or 'id="readerFullscreen"' in patched:

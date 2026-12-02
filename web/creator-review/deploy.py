@@ -64,11 +64,33 @@ with tempfile.TemporaryDirectory(prefix='ebook-sharing-check-') as folder:
             models.write((review / 'models.fragment').read_text(encoding='utf-8'))
         patch(stage, 'config/urls.py', review / 'urls.patch')
 
+    local = web / 'local-login'
+    if 'def local_login(' not in (stage / 'books/qr_login.py').read_text():
+        patch(stage, 'books/qr_login.py', local / 'qr.patch')
+    views = stage / 'books/views.py'
+    code = views.read_text(encoding='utf-8')
+    if "'local_login_only': local_only()" not in code:
+        original = "def shell(request,key=None): return render(request,'app.html')"
+        if code.count(original) != 1:
+            parser.error('未找到唯一的阅读页入口。')
+        replacement = (
+            "def shell(request, key=None):\n"
+            "    from .pldp_bridge import local_only\n"
+            "    return render(request, 'app.html', {'local_login_only': local_only()})"
+        )
+        views.write_text(code.replace(original, replacement), encoding='utf-8')
+    urls = stage / 'config/urls.py'
+    routes = urls.read_text(encoding='utf-8')
+    if "name='ebook-local-login'" not in routes:
+        route = " path('ebook/login/local/', qr.local_login, name='ebook-local-login'),"
+        urls.write_text(routes.replace('urlpatterns=[', 'urlpatterns=[\n' + route, 1), encoding='utf-8')
+
     for name in ('app.js', 'static/ebook/app.js'):
         if name in targets and "location.hash.match(/^#page=" not in (stage / name).read_text():
             patch(stage, name, reading / 'app.js.patch')
 
     additions = {
+        'templates/local_login.html': local / 'local_login.html',
         'books/pldp_bridge.py': bridge / 'pldp_bridge.py',
         'books/creator_review.py': review / 'creator_review.py',
         'books/migrations/0006_reading_accounts.py': reading / '0006_reading_accounts.py',

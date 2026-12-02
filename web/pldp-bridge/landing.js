@@ -70,13 +70,17 @@
     stop();
     const generation = run;
     loading.hidden = false;
-    loading.textContent = '正在准备微信授权…';
+    loading.textContent = '正在准备登录…';
     retry.hidden = qr.hidden = link.hidden = true;
     status.textContent = '';
     try {
       const result = await call('start/' + (mobile.matches ? '?mode=mobile' : ''), 'POST');
       if (generation !== run || !dialog.open) return;
       loading.hidden = true;
+      if (result.local_login === '/ebook/login/local/') {
+        location.replace(result.local_login + (readingReturn ? '?next=' + encodeURIComponent(readingReturn) : ''));
+        return;
+      }
       current = result;
       if (result.url_link) {
         link.href = result.url_link;

@@ -14,11 +14,17 @@ from .models import Profile
 SESSION_KEY = "ebook_pldp_challenge"
 
 
+def local_only():
+    return os.environ.get("EBOOK_LOCAL_LOGIN_ONLY") == "1"
+
+
 def enabled():
-    return bool(os.environ.get("EBOOK_PLDP_BRIDGE_KEY"))
+    return not local_only() and bool(os.environ.get("EBOOK_PLDP_BRIDGE_KEY"))
 
 
 def call(action, payload):
+    if local_only():
+        raise RuleError("当前使用 E·BOOK 本地账号登录", 409)
     key = os.environ.get("EBOOK_PLDP_BRIDGE_KEY", "")
     if len(key) < 32:
         raise RuleError("微信授权服务尚未配置", 503)
