@@ -64,33 +64,46 @@ with tempfile.TemporaryDirectory(prefix='ebook-sharing-check-') as folder:
             models.write((review / 'models.fragment').read_text(encoding='utf-8'))
         patch(stage, 'config/urls.py', review / 'urls.patch')
 
-    local = web / 'local-login'
-    if 'def local_login(' not in (stage / 'books/qr_login.py').read_text():
-        patch(stage, 'books/qr_login.py', local / 'qr.patch')
-    views = stage / 'books/views.py'
-    code = views.read_text(encoding='utf-8')
-    if "'local_login_only': local_only()" not in code:
-        original = "def shell(request,key=None): return render(request,'app.html')"
-        if code.count(original) != 1:
-            parser.error('未找到唯一的阅读页入口。')
-        replacement = (
-            "def shell(request, key=None):\n"
-            "    from .pldp_bridge import local_only\n"
-            "    return render(request, 'app.html', {'local_login_only': local_only()})"
-        )
-        views.write_text(code.replace(original, replacement), encoding='utf-8')
+    wechat = web / 'wechat-web'
+    models = stage / 'books/models.py'
+    if 'class WebsiteIdentity(models.Model):' not in models.read_text():
+        with models.open('a', encoding='utf-8') as output:
+            output.write((wechat / 'models.fragment').read_text(encoding='utf-8'))
     urls = stage / 'config/urls.py'
     routes = urls.read_text(encoding='utf-8')
-    if "name='ebook-local-login'" not in routes:
-        route = " path('ebook/login/local/', qr.local_login, name='ebook-local-login'),"
-        urls.write_text(routes.replace('urlpatterns=[', 'urlpatterns=[\n' + route, 1), encoding='utf-8')
+    if "name='ebook-website-wechat'" not in routes:
+        legacy = (" path('ebook/login/local/',", " path('ebook/api/qr/start/',",
+                  " path('ebook/api/qr/<str:pk>/status/',", " path('ebook/api/qr/<str:pk>/consume/',",
+                  " path('ebook/api/qr/<str:pk>/cancel/',")
+        routes = ''.join(line for line in routes.splitlines(keepends=True) if not line.startswith(legacy))
+        routes = routes.replace('urlpatterns=[', """from books import wechat_web as wx_web
+urlpatterns=[
+ path('ebook/login/wechat/', wx_web.start, name='ebook-website-wechat'),
+ path('ebook/login/wechat/callback/', wx_web.callback),
+ path('ebook/login/wechat/complete/', wx_web.complete),
+ path('ebook/login/local/', wx_web.start),""", 1)
+        urls.write_text(routes, encoding='utf-8')
+
+    views = stage / 'books/views.py'
+    code = views.read_text(encoding='utf-8')
+    shell_start = code.index('def shell(')
+    shell_end = code.index('@ensure_csrf_cookie', shell_start)
+    code = code[:shell_start] + (
+        "def shell(request, key=None):\n"
+        "    return render(request, 'app.html', {\n"
+        "        'offer_reader_signup': not request.user.is_authenticated,\n"
+        "    })\n"
+    ) + code[shell_end:]
+    views.write_text(code, encoding='utf-8')
 
     for name in ('app.js', 'static/ebook/app.js'):
         if name in targets and "location.hash.match(/^#page=" not in (stage / name).read_text():
             patch(stage, name, reading / 'app.js.patch')
 
     additions = {
-        'templates/local_login.html': local / 'local_login.html',
+        'templates/wechat_complete.html': wechat / 'wechat_complete.html',
+        'books/wechat_web.py': wechat / 'wechat_web.py',
+        'books/migrations/0008_website_identity.py': wechat / '0008_website_identity.py',
         'books/pldp_bridge.py': bridge / 'pldp_bridge.py',
         'books/creator_review.py': review / 'creator_review.py',
         'books/migrations/0006_reading_accounts.py': reading / '0006_reading_accounts.py',
@@ -106,7 +119,7 @@ with tempfile.TemporaryDirectory(prefix='ebook-sharing-check-') as folder:
         shutil.copy2(source, stage / name)
 
     for script, name, flags in (
-        (bridge / 'landing_patch.py', 'landing.html', []),
+        (bridge / 'landing_patch.py', 'landing.html', ['--script', str(wechat / 'landing.js')]),
         (web / 'studio/deploy.py', 'app.html', ['--apply']),
         (review / 'console_patch.py', 'console.html', ['--apply']),
     ):
