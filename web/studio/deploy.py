@@ -25,21 +25,43 @@ patched = patched.replace(
     '<button id="library">我的画册</button>',
 ).replace("<title>EBookPlatform · 云端书房</title>", "<title>E·BOOK · 企业画册</title>")
 button = '<button type="button" id="readerFullscreen" aria-pressed="false">全屏阅读</button>'
+share_button = '<button type="button" id="readerShare" hidden>分享</button>'
+share_sign_in = (
+    '<dialog id="readerShareSignIn" aria-labelledby="readerShareSignInTitle">'
+    '<h2 id="readerShareSignInTitle">请先使用微信登录，再分享这本画册</h2>'
+    '<a class="button primary" href="/ebook/?login=1">微信登录</a>'
+    '<form method="dialog"><button>关闭</button></form></dialog>'
+)
+patched = patched.replace(share_button, "").replace(share_sign_in, "")
 patched = patched.replace(button, "")
 next_page = '<button id="next">下一页 →</button>'
 if patched.count(next_page) != 1 or 'id="readerFullscreen"' in patched:
     parser.error("未找到唯一的阅读器翻页工具栏。")
-patched = patched.replace(next_page, next_page + button, 1)
+patched = patched.replace(next_page, next_page + share_button + button, 1)
+share_dialog = '<dialog id="shareDialog">'
+if patched.count(share_dialog) != 1 or 'id="readerShare"' in source.replace(share_button, ""):
+    parser.error("未找到唯一的分享弹窗或阅读工具栏已有其他分享按钮。")
+patched = patched.replace(share_dialog, share_sign_in + share_dialog, 1)
 patched = re.sub(
     r"<!-- EBOOK STUDIO BEGIN -->.*?<!-- EBOOK STUDIO END -->\s*",
     "",
     patched,
     flags=re.S,
 )
+app_asset = re.compile(r"""(ebook/app\.js(?:['"]\s*%\})?)(\?[^"']*)?(?=["'])""")
+def version_app(match):
+    query = (match[2] or "?")[1:].split("&")
+    fields = [field for field in query if field and not field.startswith("shelf=")]
+    return match[1] + "?" + "&".join([*fields, "shelf=reading2"])
+
+patched, count = app_asset.subn(version_app, patched)
+if count != 1:
+    parser.error("未找到唯一的画册主页脚本引用。")
+
 css = (directory / "studio.css").read_text(encoding="utf-8")
 script = "\n".join(
     (directory / file).read_text(encoding="utf-8")
-    for file in ("studio.js", "reader-fullscreen.js")
+    for file in ("studio.js", "reader-fullscreen.js", "reader-share.js")
 )
 block = f"<!-- EBOOK STUDIO BEGIN -->\n<style>\n{css}</style>\n<script>\n{script}</script>\n<!-- EBOOK STUDIO END -->\n"
 patched = patched.replace("</head>", block + "</head>", 1)

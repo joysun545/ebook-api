@@ -1,0 +1,24 @@
+{% extends "creator_base.html" %}
+{% block title %}申请创作权限{% endblock %}
+{% block navigation %}<a href="/ebook/studio/">返回我的画册</a>{% endblock %}
+{% block content %}
+<h1>申请创作权限</h1>
+{% if can_create_books %}
+  <p>你的账号已开通创作权限。</p>
+{% elif application.status == 'pending' %}
+  <article>
+    <h2>待审核</h2>
+    <p>{{ application.company_name }} · {{ application.contact_name }}</p>
+    <p>提交时间 {{ application.submitted_at|date:"Y-m-d H:i" }}</p>
+  </article>
+{% else %}
+  {% if application.status == 'rejected' %}
+    <article><h2>申请已退回</h2><p>{{ application.reason }}</p></article>
+  {% endif %}
+  <form method="post" enctype="multipart/form-data">
+    {% csrf_token %}
+    {{ form.as_p }}
+    <button type="submit">提交申请</button>
+  </form>
+{% endif %}
+{% endblock %}

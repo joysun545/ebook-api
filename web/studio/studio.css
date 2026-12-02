@@ -244,3 +244,6 @@ html.ebook-fullscreen-scene #reader::backdrop {
   background-position: center;
   background-repeat: no-repeat;
 }
+
+#readerShareSignIn h2 { font-size: 1.1rem; }
+#readerShareSignIn form { display: inline-block; margin-inline-start: 8px; }

@@ -1,0 +1,16 @@
+
+
+class CreatorApplication(models.Model):
+    user = models.OneToOneField(User, on_delete=models.CASCADE)
+    company_name = models.CharField(max_length=200)
+    contact_name = models.CharField(max_length=80)
+    phone = models.CharField(max_length=32)
+    license_image = models.BinaryField(editable=False)
+    status = models.CharField(max_length=8, choices=[
+        ('pending', '待审核'), ('approved', '已通过'), ('rejected', '未通过'),
+    ], default='pending')
+    submitted_at = models.DateTimeField(auto_now=True)
+    reviewed_at = models.DateTimeField(null=True, blank=True)
+    reviewed_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True,
+                                   related_name='reviewed_creator_applications')
+    reason = models.CharField(max_length=300, blank=True)

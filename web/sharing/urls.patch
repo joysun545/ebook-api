@@ -1,0 +1,10 @@
+--- a/config/urls.py
++++ b/config/urls.py
+@@ -37,6 +37,7 @@
+  path('ebook/api/books/<uuid:pk>/upload/',v.upload),
+  path('ebook/api/books/<uuid:pk>/pages/<uuid:page_id>/',v.delete_page),
+  path('ebook/api/books/<uuid:pk>/publish/',v.publish),
++ path('ebook/api/read/<uuid:key>/share/',v.forward_book),
+  path('ebook/api/read/<uuid:key>/',v.read_book),path('ebook/image/<uuid:pk>/',v.image_file),
+  path('ebook/api/tiers/',v.tiers),path('ebook/api/users/',v.users),path('ebook/api/users/<int:uid>/membership/',v.membership),
+ ]

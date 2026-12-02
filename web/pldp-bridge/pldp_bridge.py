@@ -6,14 +6,12 @@ from uuid import uuid4
 import requests
 from django.conf import settings
 from django.contrib.auth.models import User
-from django.db import transaction
-from django.utils.crypto import salted_hmac
+from django.db import IntegrityError, transaction
 
 from .domain import RuleError
 from .models import Profile
 
 SESSION_KEY = "ebook_pldp_challenge"
-VERIFIED_IDENTITY_KEY = "ebook_verified_wechat_identity"
 
 
 def enabled():
@@ -62,25 +60,20 @@ def verified_openid(identity):
     return openid
 
 
-def registration_identity(identity, openid):
-    return salted_hmac(
-        "ebook-enterprise-registration", f'{identity["appid"]}:{openid}',
-        algorithm="sha256",
-    ).hexdigest()
-
-
-@transaction.atomic
-def account_for(openid, organization):
-    profile = Profile.objects.select_for_update().select_related("user").filter(openid=openid).first()
-    if profile:
-        if not profile.user.is_active:
-            raise RuleError("账号已停用", 403)
-        return profile.user
-    if not organization:
-        return None
-
-    user = User(username=f"wx_{uuid4().hex[:24]}", first_name="微信用户")
-    user.set_unusable_password()
-    user.save()
-    Profile.objects.create(user=user, openid=openid, company_name=organization["name"][:200])
-    return user
+def account_for(openid):
+    identity = Profile.objects.select_related("user").filter(openid=openid)
+    profile = identity.first()
+    if profile is None:
+        try:
+            with transaction.atomic():
+                user = User(username=f"wx_{uuid4().hex[:24]}", first_name="微信用户")
+                user.set_unusable_password()
+                user.save()
+                profile = Profile.objects.create(user=user, openid=openid, can_create_books=False)
+        except IntegrityError:
+            profile = identity.first()
+            if profile is None:
+                raise
+    if not profile.user.is_active:
+        raise RuleError("账号已停用", 403)
+    return profile.user

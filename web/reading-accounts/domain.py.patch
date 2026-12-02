@@ -1,0 +1,11 @@
+--- a/books/domain.py
++++ b/books/domain.py
+@@ -25,6 +25,8 @@
+     c=capacity(user);u=usage(user)
+     return user.is_active and c['active'] and u['books']<=c['books'] and u['pages']<=c['pages']
+ def editable(user):
++    if not profile(user).can_create_books:
++        raise RuleError('请先申请创作权限',403)
+     if not capacity(user)['active']: raise RuleError('使用期限已到，请联系超级管理员开通或续期权限',403)
+ def check_quota(user):
+     c=capacity(user);u=usage(user)

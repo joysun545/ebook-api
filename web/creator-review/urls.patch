@@ -1,0 +1,15 @@
+--- a/config/urls.py
++++ b/config/urls.py
+@@ -5,7 +5,12 @@
+ from books import profile_views as pv
+ from books import views as v
+ from books import qr_login as qr, console as c
++from books import creator_review as cr
+ urlpatterns=[
++ path('ebook/studio/creator-application/', cr.apply, name='ebook-creator-apply'),
++ path('ebook/console/creator-applications/', cr.queue, name='ebook-creator-review'),
++ path('ebook/console/creator-applications/<int:pk>/license/', cr.license_file, name='ebook-creator-license'),
++ path('ebook/console/creator-applications/<int:pk>/decision/', cr.decide, name='ebook-creator-decide'),
+  path('ebook/backgrounds/',bg.library_page),
+  path('ebook/api/backgrounds/',bg.library),
+  path('ebook/api/backgrounds/<uuid:pk>/',bg.detail),

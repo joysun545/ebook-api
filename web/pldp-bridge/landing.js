@@ -14,6 +14,8 @@
   status.before(link);
 
   const mobile = matchMedia('(orientation: portrait) and (pointer: coarse), (max-width: 700px)');
+  const next = new URLSearchParams(location.search).get('next');
+  const readingReturn = next && /^\/ebook\/read\/[a-f0-9-]{36}\/#page=\d+$/i.test(next) ? next : null;
   let current, timer, run = 0, polling = false;
   async function call(path, method = 'GET') {
     const csrf = document.cookie.split('; ').find(v => v.startsWith('ebook_csrf='))?.slice(11);
@@ -52,13 +54,8 @@
         const account = await call(id + '/consume/', 'POST');
         if (generation !== run) return;
         current = null;
-        if (account.state === 'registration_required') {
-          qr.hidden = link.hidden = true;
-          status.textContent = '微信身份已验证。首次使用 E·BOOK 需申请企业注册，申请入口尚未开放。';
-          return;
-        }
         if (!account.redirect) throw Error('登录未完成，请重新授权。');
-        location.replace(account.redirect);
+        location.replace(readingReturn || account.redirect);
         return;
       }
       if (result.state !== 'pending') throw Error('授权已失效，请重试。');
@@ -100,7 +97,7 @@
   }
   function open() {
     if (document.body.dataset.authenticated === 'yes') {
-      location.assign(document.body.dataset.destination);
+      location.assign(readingReturn || document.body.dataset.destination);
       return;
     }
     if (!dialog.open) dialog.showModal();

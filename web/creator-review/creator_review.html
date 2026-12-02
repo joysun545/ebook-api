@@ -1,0 +1,28 @@
+{% extends "creator_base.html" %}
+{% block title %}创作权限审核{% endblock %}
+{% block navigation %}<a href="/ebook/console/">返回管理工作台</a>{% endblock %}
+{% block content %}
+<h1>创作权限审核</h1>
+{{ form_errors }}
+{% for application in applications %}
+  <article>
+    <h2>{{ application.company_name }}</h2>
+    <p>{{ application.get_status_display }} · {{ application.submitted_at|date:"Y-m-d H:i" }}</p>
+    <p>{{ application.contact_name }} · {{ application.phone }}</p>
+    <p><a href="{% url 'ebook-creator-license' application.pk %}" target="_blank" rel="noopener">查看营业执照</a></p>
+    {% if application.status == 'pending' %}
+      <form method="post" action="{% url 'ebook-creator-decide' application.pk %}">
+        {% csrf_token %}
+        <label for="reason-{{ application.pk }}">退回原因（退回时必填）</label>
+        <textarea id="reason-{{ application.pk }}" name="reason" rows="2" maxlength="300"></textarea>
+        <button name="decision" value="approved">通过</button>
+        <button name="decision" value="rejected">退回</button>
+      </form>
+    {% elif application.reason %}
+      <p>退回原因：{{ application.reason }}</p>
+    {% endif %}
+  </article>
+{% empty %}
+  {% if not form_errors %}<p>暂无申请。</p>{% endif %}
+{% endfor %}
+{% endblock %}

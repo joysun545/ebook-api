@@ -1,0 +1,26 @@
+--- a/books/models.py
++++ b/books/models.py
+@@ -20,6 +20,7 @@
+ 
+ class Profile(models.Model):
+     user = models.OneToOneField(User, on_delete=models.CASCADE)
++    can_create_books = models.BooleanField(default=True)
+     openid = models.CharField(max_length=128, unique=True, null=True, blank=True)
+     source = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='invited_profiles')
+     trial_started = models.DateTimeField(null=True, blank=True)
+@@ -175,3 +176,15 @@
+ 
+     class Meta:
+         ordering = ['style', 'palette', 'name', 'id']
++
++
++class ReadingEntry(models.Model):
++    reader = models.ForeignKey(User, on_delete=models.CASCADE)
++    book = models.ForeignKey(Book, on_delete=models.CASCADE)
++    share_key = models.UUIDField()
++    last_read_at = models.DateTimeField(auto_now=True)
++
++    class Meta:
++        constraints = [
++            models.UniqueConstraint(fields=('reader', 'book'), name='ebook_unique_reading_entry'),
++        ]

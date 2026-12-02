@@ -1,0 +1,72 @@
+--- a/books/views.py
++++ b/books/views.py
+@@ -10,13 +10,14 @@
+ from django.core import signing
+ from django.core.files.base import ContentFile
+ from django.db import transaction
++from django.db.models import F
+ from django.http import JsonResponse, FileResponse, HttpResponse
+ from django.shortcuts import render, redirect, get_object_or_404
+ from django.middleware.csrf import CsrfViewMiddleware, get_token
+ from django.utils import timezone
+ from django.views.decorators.csrf import csrf_exempt, ensure_csrf_cookie
+ from django.views.decorators.http import require_GET
+-from .models import Profile, Book, Asset, Page, Tier, MembershipAudit, Ticket, Rate
++from .models import Profile, Book, Asset, Page, Tier, MembershipAudit, Ticket, Rate, ReadingEntry
+ from .domain import RuleError, profile, capacity, usage, editable, check_quota, available
+ 
+ from .profile_data import account_payload, private_response
+@@ -155,7 +156,7 @@
+                 user=User.objects.create(username='wx_'+uuid.uuid4().hex[:24],first_name='微信用户');user.set_unusable_password();user.save()
+                 source=None
+                 if str(d.get('source','')).isdigit(): source=User.objects.filter(pk=d['source'],is_superuser=True,is_active=True).first()
+-                p=Profile.objects.create(user=user,openid=openid,source=source)
++                p=Profile.objects.create(user=user,openid=openid,source=source,can_create_books=False)
+             if not p.user.is_active:raise RuleError('账号已停用',403)
+         tok=signing.dumps({'uid':p.user_id,'stamp':p.user.get_session_auth_hash()},salt='ebook-api')
+         return JsonResponse({'token':tok})
+@@ -212,11 +213,32 @@
+         result=[]
+         for b in Book.objects.filter(owner=request.user).prefetch_related('pages').order_by('-updated_at'):
+             row=book_dict(b)
++            row['owned'] = True
+             if row['pages']:
+                 aid=row['pages'][0]['asset'];sig=signing.dumps({'asset':aid,'uid':request.user.id},salt='ebook-cover')
+                 row['cover']=settings.PUBLIC_ORIGIN+f'/ebook/image/{aid}/?thumb=1&cover={sig}'
+             result.append(row)
+-        return JsonResponse({'books':result})
++        entries = (
++            ReadingEntry.objects.filter(
++                reader=request.user, book__published__isnull=False, share_key=F('book__share_key'),
++            ).exclude(book__owner=request.user)
++            .select_related('book__owner').order_by('-last_read_at')
++        )
++        for entry in entries:
++            book = entry.book
++            if not available(book.owner):
++                continue
++            published = book.published
++            pages = published['pages']
++            cover = f"/ebook/image/{pages[0]['asset']}/?thumb=1&share={entry.share_key}" if pages else ''
++            result.append({
++                'id': str(book.pk), 'owned': False, 'title': published['title'],
++                'pages': [{'spread': page['spread']} for page in pages],
++                'published': True, 'share': str(entry.share_key), 'cover': cover,
++                'updated_at': entry.last_read_at.isoformat(),
++            })
++        result.sort(key=lambda row: row['updated_at'], reverse=True)
++        return private_response(JsonResponse({'books':result}))
+     d=data(request)
+     with transaction.atomic():
+         editable(request.user);p=profile(request.user)
+@@ -316,6 +338,10 @@
+ @api(public=True)
+ def read_book(request,key):
+     book = published_book(key)
++    if request.user.is_authenticated and not request.user.is_superuser and request.user.pk != book.owner_id:
++        ReadingEntry.objects.update_or_create(
++            reader=request.user, book=book, defaults={'share_key': key},
++        )
+     from .backgrounds import resolve
+     out = dict(book.published)
+     out['background_render'] = resolve(book, book.published, 'shared')

@@ -1,0 +1,37 @@
+--- a/books/views.py
++++ b/books/views.py
+@@ -305,12 +305,31 @@
+             b.published=snapshot(b)
+         touch(b)
+     return JsonResponse(book_dict(b))
++def published_book(key):
++    book = Book.objects.filter(share_key=key, published__isnull=False).select_related('owner').first()
++    if book is None:
++        raise RuleError('该画册已撤销分享或取消发布', 404)
++    if not available(book.owner):
++        raise RuleError('该电子书暂不可访问，请联系作者', 403)
++    return book
++
+ @api(public=True)
+ def read_book(request,key):
+-    b=get_object_or_404(Book,share_key=key,published__isnull=False)
+-    if not available(b.owner):raise RuleError('该电子书暂不可访问，请联系作者',403)
++    book = published_book(key)
+     from .backgrounds import resolve
+-    out=dict(b.published);out['background_render']=resolve(b,b.published,'shared');return JsonResponse(out)
++    out = dict(book.published)
++    out['background_render'] = resolve(book, book.published, 'shared')
++    response = JsonResponse(out)
++    response['Cache-Control'] = 'private, no-store'
++    return response
++
++@api(('POST',))
++def forward_book(request, key):
++    book = published_book(key)
++    response = JsonResponse({'url': f'/ebook/read/{book.share_key}/'})
++    response['Cache-Control'] = 'private, no-store'
++    return response
++
+ @require_GET
+ def image_file(request,pk):
+     a=get_object_or_404(Asset,pk=pk);b=a.book;thumb=request.GET.get('thumb')=='1';allowed=False

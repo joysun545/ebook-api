@@ -1,0 +1,125 @@
+"""Stage and install the sharing, reading-account, and enterprise-review files."""
+import argparse
+from pathlib import Path
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument('app', type=Path)
+parser.add_argument('static_root', type=Path)
+parser.add_argument('--apply', action='store_true')
+args = parser.parse_args()
+app = args.app.resolve(strict=True)
+static = args.static_root.resolve(strict=True)
+web = Path(__file__).resolve().parents[1]
+review = web / 'creator-review'
+reading = web / 'reading-accounts'
+bridge = web / 'pldp-bridge'
+
+
+def patch(root, path, patch_file):
+    command = ['patch', '--batch', '--forward', '--fuzz=0', str(root / path)]
+    with patch_file.open('rb') as source:
+        subprocess.run([*command, '--dry-run'], stdin=source, check=True)
+        source.seek(0)
+        subprocess.run(command, stdin=source, check=True)
+
+
+with tempfile.TemporaryDirectory(prefix='ebook-sharing-check-') as folder:
+    stage = Path(folder)
+    existing = (
+        'books/models.py', 'books/domain.py', 'books/profile_data.py',
+        'books/views.py', 'books/qr_login.py', 'config/urls.py',
+        'templates/app.html', 'templates/landing.html', 'templates/console.html',
+    )
+    targets = {name: app / name for name in existing}
+    targets['app.js'] = static / 'ebook/app.js'
+    source_asset = app / 'static/ebook/app.js'
+    if source_asset.is_file() and source_asset.resolve() != targets['app.js'].resolve():
+        targets['static/ebook/app.js'] = source_asset
+    for name, target in targets.items():
+        staged = stage / name
+        staged.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(target, staged)
+
+    installed = 'class CreatorApplication(models.Model):' in (stage / 'books/models.py').read_text()
+    if installed:
+        required = (
+            ('books/views.py', 'ReadingEntry.objects.update_or_create'),
+            ('books/qr_login.py', 'pldp_bridge.account_for(openid)'),
+            ('config/urls.py', "name='ebook-creator-review'"),
+        )
+        if any(marker not in (stage / name).read_text() for name, marker in required):
+            parser.error('检测到部分后端补丁，请先核对上次部署的备份。')
+    else:
+        for name in ('views', 'urls'):
+            location = 'books' if name == 'views' else 'config'
+            patch(stage, f'{location}/{name}.py', web / 'sharing' / f'{name}.patch')
+        for name in ('models', 'domain', 'profile_data', 'views', 'qr_login'):
+            patch(stage, f'books/{name}.py', reading / f'{name}.py.patch')
+        with (stage / 'books/models.py').open('a', encoding='utf-8') as models:
+            models.write((review / 'models.fragment').read_text(encoding='utf-8'))
+        patch(stage, 'config/urls.py', review / 'urls.patch')
+
+    for name in ('app.js', 'static/ebook/app.js'):
+        if name in targets and "location.hash.match(/^#page=" not in (stage / name).read_text():
+            patch(stage, name, reading / 'app.js.patch')
+
+    additions = {
+        'books/pldp_bridge.py': bridge / 'pldp_bridge.py',
+        'books/creator_review.py': review / 'creator_review.py',
+        'books/migrations/0006_reading_accounts.py': reading / '0006_reading_accounts.py',
+        'books/migrations/0007_creator_application.py': review / '0007_creator_application.py',
+    }
+    additions.update({f'templates/{path.name}': path for path in review.glob('*.html')})
+    for name, source in additions.items():
+        destination = app / name
+        if '/migrations/' in name and destination.exists() and destination.read_bytes() != source.read_bytes():
+            parser.error(f'服务器已有不同的数据库迁移 {destination}')
+        targets[name] = destination
+        (stage / name).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(source, stage / name)
+
+    for script, name, flags in (
+        (bridge / 'landing_patch.py', 'landing.html', []),
+        (web / 'studio/deploy.py', 'app.html', ['--apply']),
+        (review / 'console_patch.py', 'console.html', ['--apply']),
+    ):
+        subprocess.run([sys.executable, str(script), str(stage / 'templates' / name), *flags], check=True)
+
+    for name in targets:
+        if name.endswith('.py'):
+            compile((stage / name).read_bytes(), name, 'exec')
+    changes = {name: target for name, target in targets.items()
+               if not target.exists() or target.read_bytes() != (stage / name).read_bytes()}
+    if not args.apply or not changes:
+        print('部署检查通过' if changes else '文件已是当前版本')
+    else:
+        backup = Path(tempfile.mkdtemp(prefix='ebook-sharing-backup-', dir=app.parent))
+        reference = (app / 'manage.py').stat()
+        for name, target in changes.items():
+            if target.exists():
+                saved = backup / name
+                saved.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(target, saved)
+            else:
+                with (backup / 'new-files.txt').open('a', encoding='utf-8') as manifest:
+                    manifest.write(str(target) + '\n')
+        print(f'代码备份目录 {backup}', flush=True)
+        for name, target in changes.items():
+            target = target.resolve()
+            info = target.stat() if target.exists() else reference
+            fd, temporary = tempfile.mkstemp(prefix='.ebook-sharing-', dir=target.parent)
+            try:
+                with os.fdopen(fd, 'wb') as stream:
+                    stream.write((stage / name).read_bytes())
+                os.chmod(temporary, (info.st_mode & 0o777) if target.exists() else 0o644)
+                if os.geteuid() == 0:
+                    os.chown(temporary, info.st_uid, info.st_gid)
+                os.replace(temporary, target)
+            finally:
+                Path(temporary).unlink(missing_ok=True)
+        print('已安装部署文件')

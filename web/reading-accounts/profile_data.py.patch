@@ -1,0 +1,12 @@
+--- a/books/profile_data.py
++++ b/books/profile_data.py
+@@ -56,7 +56,8 @@
+     detail = details_dict(user, p)
+     result = {'id': user.pk, 'name': detail['nickname'], 'nickname': detail['nickname'],
+               'avatar_url': detail['avatar_url'],
+-              'role': 'super_admin' if user.is_superuser else 'user',
++              'role': 'super_admin' if user.is_superuser else 'creator' if p.can_create_books else 'reader',
++              'can_create_books': p.can_create_books and not user.is_superuser,
+               'super_admin': user.is_superuser, 'admin': user.is_superuser, 'profile': detail}
+     if user.is_superuser:
+         result.update(capacity=None, usage=None, usable=True)
