@@ -1,0 +1,8 @@
+from books import miniapp_login as miniapp_pc
+urlpatterns=[
+ path('ebook/api/miniapp-pc/start/', miniapp_pc.start),
+ path('ebook/api/miniapp-pc/<str:pk>/status/', miniapp_pc.status),
+ path('ebook/api/miniapp-pc/<str:pk>/cancel/', miniapp_pc.cancel),
+ path('ebook/api/miniapp-pc/<str:pk>/consume/', miniapp_pc.consume),
+ path('ebook/api/miniapp-pc/<str:pk>/inspect/', miniapp_pc.inspect),
+ path('ebook/api/miniapp-pc/<str:pk>/confirm/', miniapp_pc.confirm),

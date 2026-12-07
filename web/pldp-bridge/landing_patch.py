@@ -8,6 +8,8 @@ parser.add_argument("template", type=Path)
 args = parser.parse_args()
 text = args.template.read_text(encoding="utf-8")
 script = Path(__file__).with_name("landing.js").read_text(encoding="utf-8")
+qr_library = Path(__file__).resolve().parent.parent / "miniapp/qrcode.js"
+script = qr_library.read_text(encoding="utf-8") + "\n" + script
 block = f"<!-- EBOOK PLDP BRIDGE BEGIN -->\n<style>#ebook-wechat-open[hidden]{{display:none}}</style>\n<script>\n{script}</script>\n<!-- EBOOK PLDP BRIDGE END -->"
 pattern = (
     r"<!-- EBOOK PLDP BRIDGE BEGIN -->.*?<!-- EBOOK PLDP BRIDGE END -->"

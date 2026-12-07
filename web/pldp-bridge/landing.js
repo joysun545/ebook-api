@@ -12,6 +12,12 @@
   link.rel = 'noopener';
   link.hidden = true;
   status.before(link);
+  const miniButton = document.createElement('button');
+  miniButton.type = 'button';
+  miniButton.textContent = '用 E·BOOK 小程序扫码';
+  miniButton.className = 'enter';
+  status.after(miniButton);
+  let endpoint = 'qr';
 
   const mobile = matchMedia('(orientation: portrait) and (pointer: coarse), (max-width: 700px)');
   const next = new URLSearchParams(location.search).get('next');
@@ -19,7 +25,7 @@
   let current, timer, run = 0, polling = false;
   async function call(path, method = 'GET') {
     const csrf = document.cookie.split('; ').find(v => v.startsWith('ebook_csrf='))?.slice(11);
-    const response = await fetch('/ebook/api/qr/' + path, {
+    const response = await fetch('/ebook/api/' + endpoint + '/' + path, {
       method, cache: 'no-store', credentials: 'same-origin',
       headers: method === 'POST' ? {'X-CSRFToken': decodeURIComponent(csrf || '')} : {}
     });
@@ -66,19 +72,28 @@
       if (current && dialog.open) timer = setTimeout(poll, 2000);
     }
   }
-  async function start() {
+  async function start(method = endpoint) {
     stop();
+    endpoint = method;
+    miniButton.textContent = endpoint === 'miniapp-pc' ? '切回微信扫码' : '用 E·BOOK 小程序扫码';
     const generation = run;
     loading.hidden = false;
     loading.textContent = '正在准备微信授权…';
     retry.hidden = qr.hidden = link.hidden = true;
     status.textContent = '';
     try {
-      const result = await call('start/' + (mobile.matches ? '?mode=mobile' : ''), 'POST');
+      const result = await call('start/' + (endpoint === 'qr' && mobile.matches ? '?mode=mobile' : ''), 'POST');
       if (generation !== run || !dialog.open) return;
       loading.hidden = true;
       current = result;
-      if (result.url_link) {
+      if (endpoint === 'miniapp-pc' && result.payload) {
+        const code = qrcode(0, 'M');
+        code.addData(result.payload);
+        code.make();
+        qr.src = code.createDataURL(6, 24);
+        qr.hidden = false;
+        status.textContent = '打开 E·BOOK 小程序的「扫一扫」，核对代码 ' + result.code + ' 后确认。';
+      } else if (result.url_link) {
         link.href = result.url_link;
         link.hidden = false;
         status.textContent = '在微信中确认后，请切回当前浏览器。';
@@ -101,13 +116,14 @@
       return;
     }
     if (!dialog.open) dialog.showModal();
-    void start();
+    void start('qr');
   }
   document.querySelectorAll('.login-trigger').forEach(button => button.addEventListener('click', open));
   document.getElementById('closeLogin').addEventListener('click', () => dialog.close());
   dialog.addEventListener('close', stop);
   retry.textContent = '重新授权';
-  retry.addEventListener('click', start);
+  retry.addEventListener('click', () => start());
+  miniButton.addEventListener('click', () => start(endpoint === 'qr' ? 'miniapp-pc' : 'qr'));
   document.addEventListener('visibilitychange', () => { if (!document.hidden) void poll(); });
   window.addEventListener('pageshow', poll);
   window.addEventListener('focus', poll);

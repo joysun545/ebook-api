@@ -20,8 +20,9 @@ reading = web / 'reading-accounts'
 bridge = web / 'pldp-bridge'
 
 
-def patch(root, path, patch_file):
-    command = ['patch', '--batch', '--forward', '--fuzz=0', str(root / path)]
+def patch(root, path, patch_file, *, reverse=False):
+    direction = '--reverse' if reverse else '--forward'
+    command = ['patch', '--batch', direction, '--fuzz=0', str(root / path)]
     with patch_file.open('rb') as source:
         subprocess.run([*command, '--dry-run'], stdin=source, check=True)
         source.seek(0)
@@ -64,11 +65,39 @@ with tempfile.TemporaryDirectory(prefix='ebook-sharing-check-') as folder:
             models.write((review / 'models.fragment').read_text(encoding='utf-8'))
         patch(stage, 'config/urls.py', review / 'urls.patch')
 
+    miniapp = web / 'miniapp'
+    qr = stage / 'books/qr_login.py'
+    if 'def local_login(' in qr.read_text(encoding='utf-8'):
+        patch(stage, 'books/qr_login.py', miniapp / 'legacy-local-login.patch', reverse=True)
+        views = stage / 'books/views.py'
+        old_shell = (
+            "def shell(request, key=None):\n"
+            "    from .pldp_bridge import local_only\n"
+            "    return render(request, 'app.html', {'local_login_only': local_only()})"
+        )
+        views.write_text(views.read_text(encoding='utf-8').replace(
+            old_shell, "def shell(request,key=None): return render(request,'app.html')",
+        ), encoding='utf-8')
+    urls = stage / 'config/urls.py'
+    routes = urls.read_text(encoding='utf-8')
+    if 'wx_web.start' in routes:
+        parser.error('请先恢复网站应用版之前的 E·BOOK 部署备份。')
+    routes = ''.join(line for line in routes.splitlines(keepends=True)
+                     if "name='ebook-local-login'" not in line)
+    if 'miniapp-pc/start/' not in routes:
+        new_routes = (miniapp / 'urls.fragment').read_text(encoding='utf-8').rstrip()
+        anchor = 'urlpatterns=['
+        if routes.count(anchor) != 1:
+            parser.error('未找到唯一的 E·BOOK 路由表。')
+        routes = routes.replace(anchor, new_routes, 1)
+        urls.write_text(routes, encoding='utf-8')
+
     for name in ('app.js', 'static/ebook/app.js'):
         if name in targets and "location.hash.match(/^#page=" not in (stage / name).read_text():
             patch(stage, name, reading / 'app.js.patch')
 
     additions = {
+        'books/miniapp_login.py': miniapp / 'miniapp_login.py',
         'books/pldp_bridge.py': bridge / 'pldp_bridge.py',
         'books/creator_review.py': review / 'creator_review.py',
         'books/migrations/0006_reading_accounts.py': reading / '0006_reading_accounts.py',
