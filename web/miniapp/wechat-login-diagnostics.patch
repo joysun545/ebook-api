@@ -1,0 +1,30 @@
+--- a/books/views.py
++++ b/books/views.py
+@@ -142,14 +142,25 @@
+         limit(request,'wechat',40)
+         d=data(request)
+         if not settings.WX_APPID or not settings.WX_SECRET:raise RuleError('管理员尚未配置小程序AppID和AppSecret',503)
++        client_appid = d.get('appid')
++        if client_appid is not None and client_appid != settings.WX_APPID:
++            raise RuleError('小程序 AppID 与 E·BOOK 服务器配置不一致', 503)
+         code=d.get('code')
+         if not isinstance(code,str) or not code or len(code)>200:raise RuleError('缺少微信登录code')
+         try:
+             r=requests.get('https://api.weixin.qq.com/sns/jscode2session',params={'appid':settings.WX_APPID,'secret':settings.WX_SECRET,'js_code':code,'grant_type':'authorization_code'},timeout=10)
+             r.raise_for_status();result=r.json()
+         except (requests.RequestException,ValueError):raise RuleError('微信登录服务暂不可用',502)
+-        openid=result.get('openid')
+-        if not isinstance(openid,str) or not openid:raise RuleError('微信登录失败，请重新进入小程序',401)
++        openid = result.get('openid') if isinstance(result, dict) else None
++        if not isinstance(openid, str) or not openid:
++            errcode = result.get('errcode') if isinstance(result, dict) else None
++            if type(errcode) is int and errcode in (40013, 40125):
++                raise RuleError(f'微信小程序凭据配置错误（微信错误码 {errcode}），请联系管理员', 503)
++            if type(errcode) is int and errcode in (40029, 40163):
++                raise RuleError(f'微信临时登录凭证无效或已使用（微信错误码 {errcode}），请重新登录', 401)
++            if type(errcode) is int and errcode == 45011:
++                raise RuleError('微信登录请求过于频繁，请稍后再试', 429)
++            raise RuleError('微信暂未返回可用的登录身份，请稍后再试', 502)
+         with transaction.atomic():
+             p=Profile.objects.filter(openid=openid).select_related('user').first()
+             if not p:
