@@ -1,0 +1,5 @@
+from books import miniapp_login as miniapp_admin
+urlpatterns=[
+ path('ebook/api/miniapp-admin/applications/', miniapp_admin.applications),
+ path('ebook/api/miniapp-admin/applications/<int:pk>/license/', miniapp_admin.application_license),
+ path('ebook/api/miniapp-admin/applications/<int:pk>/decision/', miniapp_admin.application_decision),

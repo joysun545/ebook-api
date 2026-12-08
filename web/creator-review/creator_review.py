@@ -14,7 +14,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_protect
 from django.views.decorators.http import require_http_methods, require_GET, require_POST
 
-from .domain import profile
+from .domain import RuleError, profile
 from .models import CreatorApplication, Profile
 
 login_url = '/ebook/?login=1'
@@ -137,7 +137,15 @@ def decide(request, pk):
     form = DecisionForm(request.POST)
     if not form.is_valid():
         return render(request, 'creator_review.html', {'form_errors': form.errors}, status=400)
-    decision = form.cleaned_data['decision']
+    try:
+        review_application(request.user, pk, form.cleaned_data)
+    except RuleError as error:
+        return HttpResponse(error.message, status=error.status)
+    return redirect('ebook-creator-review')
+
+
+def review_application(reviewer, pk, values):
+    decision = values['decision']
     with transaction.atomic():
         initial = get_object_or_404(CreatorApplication.objects.only('user_id'), pk=pk)
         account = profile(initial.user)
@@ -146,14 +154,13 @@ def decide(request, pk):
             CreatorApplication.objects.select_for_update().defer('license_image'), pk=pk,
         )
         if application.status != 'pending':
-            return HttpResponse('该申请已经处理。', status=409)
+            raise RuleError('该申请已经处理。', 409)
         application.status = decision
         application.reason = form.cleaned_data['reason'] if decision == 'rejected' else ''
         application.reviewed_at = timezone.now()
-        application.reviewed_by = request.user
+        application.reviewed_by = reviewer
         application.save(update_fields=['status', 'reason', 'reviewed_at', 'reviewed_by'])
         if decision == 'approved':
             account.can_create_books = True
             account.company_name = application.company_name
             account.save(update_fields=['can_create_books', 'company_name'])
-    return redirect('ebook-creator-review')

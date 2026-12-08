@@ -109,3 +109,47 @@ def confirm(request, pk):
     ) != 1:
         raise RuleError('登录二维码已失效', 409)
     return response({'ok': True})
+
+
+@api()
+def applications(request):
+    from .models import CreatorApplication
+    from django.db.models import Case, Value, When
+
+    require_mini_admin(request)
+    offset = request.GET.get('offset', '0')
+    if not re.fullmatch(r'[0-9]{1,8}', offset):
+        raise RuleError('列表位置无效')
+    start = int(offset)
+    priority = Case(When(status='pending', then=Value(0)), default=Value(1))
+    queue = CreatorApplication.objects.order_by(priority, '-submitted_at', '-pk').values(
+        'id', 'company_name', 'contact_name', 'phone', 'status', 'submitted_at', 'reason',
+    )
+    rows = list(queue[start:start + 21])
+    return response({'applications': rows[:20], 'next': start + 20 if len(rows) > 20 else None})
+
+
+def require_mini_admin(request):
+    mini_user(request)
+    if not request.user.is_superuser:
+        raise RuleError('仅超级管理员可审核企业申请', 403)
+
+
+@api()
+def application_license(request, pk):
+    from .creator_review import license_file
+
+    require_mini_admin(request)
+    return license_file(request, pk)
+
+
+@api(('POST',))
+def application_decision(request, pk):
+    from .creator_review import DecisionForm, review_application
+
+    require_mini_admin(request)
+    form = DecisionForm(data(request))
+    if not form.is_valid():
+        raise RuleError('请选择通过或退回，退回时须填写原因')
+    review_application(request.user, pk, form.cleaned_data)
+    return response({'ok': True})

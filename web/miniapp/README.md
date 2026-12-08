@@ -36,6 +36,7 @@
   python3 "$release/deploy.py" "$app" "$static_root"
   python3 "$release/deploy.py" "$app" "$static_root" --apply
   python3 "$release/manage_live.py" "$pid" check
+  python3 "$release/manage_live.py" "$pid" migrate --noinput
   systemctl restart "$service"
   systemctl is-active "$service"
   curl -fsS --retry 5 --retry-all-errors --retry-delay 2 --max-time 10 \
@@ -43,7 +44,7 @@
 )
 ```
 
-本次复用现有 LoginChallenge 表。已完成 `ba4423d` 数据库迁移的实例无需新增迁移。部署脚本打印应用文件备份目录。
+本次新增管理员微信身份绑定表。部署前请备份 E·BOOK 数据库。部署脚本打印应用文件备份目录。
 
 ## 扫码接口
 

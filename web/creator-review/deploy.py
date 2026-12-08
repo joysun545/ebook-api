@@ -70,6 +70,12 @@ with tempfile.TemporaryDirectory(prefix='ebook-sharing-check-') as folder:
         patch(stage, 'books/views.py', miniapp / 'wechat-login-diagnostics.patch')
     if 'EBOOK_MINIAPP_APPID' not in (stage / 'books/views.py').read_text(encoding='utf-8'):
         patch(stage, 'books/views.py', miniapp / 'dedicated-app.patch')
+    models = stage / 'books/models.py'
+    if 'class MiniappAdminBinding(' not in models.read_text(encoding='utf-8'):
+        with models.open('a', encoding='utf-8') as output:
+            output.write((miniapp / 'admin-binding-model.fragment').read_text(encoding='utf-8'))
+    if 'MiniappAdminBinding' not in (stage / 'books/views.py').read_text(encoding='utf-8'):
+        patch(stage, 'books/views.py', miniapp / 'admin-binding-login.patch')
     qr = stage / 'books/qr_login.py'
     if 'def local_login(' in qr.read_text(encoding='utf-8'):
         patch(stage, 'books/qr_login.py', miniapp / 'legacy-local-login.patch', reverse=True)
@@ -96,11 +102,18 @@ with tempfile.TemporaryDirectory(prefix='ebook-sharing-check-') as folder:
         routes = routes.replace(anchor, new_routes, 1)
         urls.write_text(routes, encoding='utf-8')
 
+    routes = urls.read_text(encoding='utf-8')
+    if 'miniapp-admin/applications/' not in routes:
+        admin_routes = (miniapp / 'admin-urls.fragment').read_text(encoding='utf-8').rstrip()
+        urls.write_text(routes.replace('urlpatterns=[', admin_routes, 1), encoding='utf-8')
+
     for name in ('app.js', 'static/ebook/app.js'):
         if name in targets and "location.hash.match(/^#page=" not in (stage / name).read_text():
             patch(stage, name, reading / 'app.js.patch')
 
     additions = {
+        'books/migrations/0008_miniapp_admin_binding.py': miniapp / '0008_miniapp_admin_binding.py',
+        'books/management/commands/bind_miniapp_admin.py': miniapp / 'bind_miniapp_admin.py',
         'books/miniapp_login.py': miniapp / 'miniapp_login.py',
         'books/pldp_bridge.py': bridge / 'pldp_bridge.py',
         'books/creator_review.py': review / 'creator_review.py',

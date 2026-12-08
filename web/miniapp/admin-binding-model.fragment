@@ -1,0 +1,6 @@
+
+
+class MiniappAdminBinding(models.Model):
+    identity = models.OneToOneField(Profile, on_delete=models.CASCADE)
+    administrator = models.ForeignKey(User, on_delete=models.CASCADE)
+    bound_at = models.DateTimeField(auto_now_add=True)

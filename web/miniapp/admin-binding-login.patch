@@ -1,0 +1,19 @@
+--- a/books/views.py
++++ b/books/views.py
+@@ -178,7 +178,15 @@
+                 if str(d.get('source','')).isdigit(): source=User.objects.filter(pk=d['source'],is_superuser=True,is_active=True).first()
+                 p=Profile.objects.create(user=user,openid=openid,source=source,can_create_books=False)
+             if not p.user.is_active:raise RuleError('账号已停用',403)
+-        tok=signing.dumps({'uid':p.user_id,'stamp':p.user.get_session_auth_hash()},salt='ebook-api')
++            user = p.user
++            if dedicated:
++                from .models import MiniappAdminBinding
++                binding = MiniappAdminBinding.objects.select_related('administrator').filter(identity=p).first()
++                if binding:
++                    user = binding.administrator
++                    if not user.is_active or not user.is_superuser:
++                        raise RuleError('绑定的超级管理员权限已停用', 403)
++        tok=signing.dumps({'uid':user.pk,'stamp':user.get_session_auth_hash()},salt='ebook-api')
+         return JsonResponse({'token':tok})
+     except RuleError as e:return JsonResponse({'error':e.message},status=e.status)
+ @api()
