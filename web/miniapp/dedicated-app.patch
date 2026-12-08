@@ -1,0 +1,36 @@
+--- a/books/views.py
++++ b/books/views.py
+@@ -141,14 +141,21 @@
+     try:
+         limit(request,'wechat',40)
+         d=data(request)
+-        if not settings.WX_APPID or not settings.WX_SECRET:raise RuleError('管理员尚未配置小程序AppID和AppSecret',503)
++        import os
++        appid, secret = settings.WX_APPID, settings.WX_SECRET
+         client_appid = d.get('appid')
+-        if client_appid is not None and client_appid != settings.WX_APPID:
++        dedicated_appid = os.environ.get('EBOOK_MINIAPP_APPID')
++        dedicated = bool(dedicated_appid and client_appid == dedicated_appid and dedicated_appid != appid)
++        if dedicated:
++            appid, secret = dedicated_appid, os.environ.get('EBOOK_MINIAPP_SECRET')
++        elif client_appid is not None and client_appid != appid:
+             raise RuleError('小程序 AppID 与 E·BOOK 服务器配置不一致', 503)
++        if not appid or not secret:
++            raise RuleError('管理员尚未配置小程序 AppID 和 AppSecret', 503)
+         code=d.get('code')
+         if not isinstance(code,str) or not code or len(code)>200:raise RuleError('缺少微信登录code')
+         try:
+-            r=requests.get('https://api.weixin.qq.com/sns/jscode2session',params={'appid':settings.WX_APPID,'secret':settings.WX_SECRET,'js_code':code,'grant_type':'authorization_code'},timeout=10)
++            r=requests.get('https://api.weixin.qq.com/sns/jscode2session',params={'appid':appid,'secret':secret,'js_code':code,'grant_type':'authorization_code'},timeout=10)
+             r.raise_for_status();result=r.json()
+         except (requests.RequestException,ValueError):raise RuleError('微信登录服务暂不可用',502)
+         openid = result.get('openid') if isinstance(result, dict) else None
+@@ -161,6 +168,8 @@
+             if type(errcode) is int and errcode == 45011:
+                 raise RuleError('微信登录请求过于频繁，请稍后再试', 429)
+             raise RuleError('微信暂未返回可用的登录身份，请稍后再试', 502)
++        if dedicated:
++            openid = 'miniapp:' + hashlib.sha256(f'{appid}:{openid}'.encode()).hexdigest()
+         with transaction.atomic():
+             p=Profile.objects.filter(openid=openid).select_related('user').first()
+             if not p:

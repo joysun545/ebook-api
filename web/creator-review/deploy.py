@@ -68,6 +68,8 @@ with tempfile.TemporaryDirectory(prefix='ebook-sharing-check-') as folder:
     miniapp = web / 'miniapp'
     if 'client_appid = ' not in (stage / 'books/views.py').read_text(encoding='utf-8'):
         patch(stage, 'books/views.py', miniapp / 'wechat-login-diagnostics.patch')
+    if 'EBOOK_MINIAPP_APPID' not in (stage / 'books/views.py').read_text(encoding='utf-8'):
+        patch(stage, 'books/views.py', miniapp / 'dedicated-app.patch')
     qr = stage / 'books/qr_login.py'
     if 'def local_login(' in qr.read_text(encoding='utf-8'):
         patch(stage, 'books/qr_login.py', miniapp / 'legacy-local-login.patch', reverse=True)
