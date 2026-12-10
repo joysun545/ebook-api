@@ -60,6 +60,13 @@ def update_workbench(source):
 }
 """
         source = source.rstrip() + "\n\n" + helper
+    if 'shareInMiniapp(b,' not in source:
+        share_dialog = r"""\$\(['"]shareUrl['"]\)\.value\s*=\s*location\.origin\s*\+\s*['"]/ebook/read/['"]\s*\+\s*b\.share\s*\+\s*['"]/['"];\s*\$\(['"]shareDialog['"]\)\.showModal\(\);"""
+        source, count = re.subn(
+            share_dialog, lambda match: 'shareInMiniapp(b,()=>{' + match[0] + '});', source,
+        )
+        if count != 1:
+            raise ValueError('未定位到唯一的画册分享弹窗。')
     return source
 
 

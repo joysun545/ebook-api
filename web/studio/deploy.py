@@ -44,7 +44,9 @@ if patched.count(share_dialog) != 1 or 'id="readerShare"' in source.replace(shar
 patched = patched.replace(share_dialog, share_sign_in + share_dialog, 1)
 miniapp_marker = '{% if miniapp_workbench %}<meta name="ebook-miniapp-workbench" content="1">{% endif %}'
 patched = patched.replace(miniapp_marker, "")
-patched = patched.replace("</head>", miniapp_marker + "</head>", 1)
+miniapp_sdk = '{% if miniapp_workbench %}<script src="https://res.wx.qq.com/open/js/jweixin-1.6.0.js" async></script>{% endif %}'
+patched = patched.replace(miniapp_sdk, "")
+patched = patched.replace("</head>", miniapp_marker + miniapp_sdk + "</head>", 1)
 patched = re.sub(
     r"<!-- EBOOK STUDIO BEGIN -->.*?<!-- EBOOK STUDIO END -->\s*",
     "",
@@ -55,7 +57,7 @@ app_asset = re.compile(r"""(ebook/app\.js(?:['"]\s*%\})?)(\?[^"']*)?(?=["'])""")
 def version_app(match):
     query = (match[2] or "?")[1:].split("&")
     fields = [field for field in query if field and not field.startswith("shelf=")]
-    return match[1] + "?" + "&".join([*fields, "shelf=webview2"])
+    return match[1] + "?" + "&".join([*fields, "shelf=webview3"])
 
 patched, count = app_asset.subn(version_app, patched)
 if count != 1:

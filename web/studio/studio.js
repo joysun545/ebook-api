@@ -1,3 +1,30 @@
+function shareInMiniapp(book, fallback) {
+  if (!document.querySelector('meta[name="ebook-miniapp-workbench"]')) {
+    fallback();
+    return;
+  }
+  const share = book.share;
+  if (!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(share)) {
+    toast('画册分享链接无效');
+    return;
+  }
+  const deadline = Date.now() + 2000;
+  function open() {
+    if (window.wx?.miniProgram?.navigateTo) {
+      window.wx.miniProgram.navigateTo({
+        url: '/pages/share/index?share=' + encodeURIComponent(share),
+        fail: () => { toast('当前小程序无法打开分享页，可复制网页链接'); fallback(); },
+      });
+    } else if (Date.now() < deadline) {
+      setTimeout(open, 80);
+    } else {
+      toast('微信分享暂不可用，可复制网页链接');
+      fallback();
+    }
+  }
+  open();
+}
+
 document.addEventListener('DOMContentLoaded', () => {
   const cards = document.getElementById('cards');
   const search = document.getElementById('search');
@@ -5,7 +32,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const home = document.querySelector('header a[href="/ebook/"]');
     if (home) home.href = '/ebook/studio/?miniapp=1';
     const logout = document.getElementById('logout');
-    if (logout) logout.textContent = '返回小程序';
+    if (logout) logout.remove();
   }
 
   function updateEmptyMessage() {
