@@ -30,6 +30,39 @@ def patch(root, path, patch_file, *, reverse=False):
         subprocess.run(command, stdin=source, check=True)
 
 
+def update_workbench(source):
+    """Transform just the supported browser calls; deployed handlers may have other edits."""
+    if "EBookDialogs.text('创建画册'" not in source:
+        create = r"""(bind\(\s*['"]create['"]\s*,\s*async\s*\([^)]*\)\s*=>\s*\{[^\n]*?)prompt\(\s*['"][^'"]*['"]\s*,\s*['"][^'"]*['"]\s*\)"""
+        source, count = re.subn(
+            create,
+            lambda match: match[1] + "await window.EBookDialogs.text('创建画册','我的画册','画册名称','创建')",
+            source,
+        )
+        if count != 1:
+            raise ValueError('无法识别唯一的创建画册弹窗。')
+    source = re.sub(r'!\s*confirm\s*\(', '!await window.EBookDialogs.confirm(', source)
+    copy = r"""await\s+navigator\.clipboard\.writeText\(\$\(['"]shareUrl['"]\)\.value\);\s*toast\(['"][^'"]*['"]\);"""
+    source = re.sub(
+        copy,
+        "const copied=await window.EBookDialogs.copy($('shareUrl'));toast(copied?'链接已复制':'请长按选中的链接复制');",
+        source,
+    )
+    if 'function studioLoginEntry(' not in source:
+        pattern = r"""location\.href\s*=\s*['"]/ebook/\?login=1['"]"""
+        source, count = re.subn(pattern, 'location.href=studioLoginEntry()', source)
+        if not count:
+            raise ValueError('未定位到工作台登录跳转。')
+        helper = """function studioLoginEntry() {
+  const embedded = document.querySelector('meta[name="ebook-miniapp-workbench"]')
+    || new URLSearchParams(location.search).get('miniapp') === '1';
+  return embedded ? '/ebook/?miniapp=1&login=1' : '/ebook/?login=1';
+}
+"""
+        source = source.rstrip() + "\n\n" + helper
+    return source
+
+
 with tempfile.TemporaryDirectory(prefix='ebook-sharing-check-') as folder:
     stage = Path(folder)
     existing = (
@@ -135,10 +168,14 @@ with tempfile.TemporaryDirectory(prefix='ebook-sharing-check-') as folder:
     studio = web / 'studio'
     for name in targets:
         staged = stage / name
-        if name.endswith('app.js') and "EBookDialogs.text('创建画册'" not in staged.read_text(encoding='utf-8'):
-            patch(stage, name, studio / 'webview-app.patch')
-        if name.endswith('app.js') and 'function studioLoginEntry(' not in staged.read_text(encoding='utf-8'):
-            patch(stage, name, studio / 'miniapp-session.patch')
+        if name.endswith('app.js'):
+            current = staged.read_text(encoding='utf-8')
+            try:
+                updated = update_workbench(current)
+            except ValueError as error:
+                parser.error(f'{targets[name]} {error}')
+            if updated != current:
+                staged.write_text(updated, encoding='utf-8')
         if name.endswith('background-library.js'):
             if "EBookDialogs.text('背景名称'" not in staged.read_text(encoding='utf-8'):
                 patch(stage, name, studio / 'webview-background.patch')
