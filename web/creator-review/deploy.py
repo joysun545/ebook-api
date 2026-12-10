@@ -125,6 +125,9 @@ with tempfile.TemporaryDirectory(prefix='ebook-sharing-check-') as folder:
         route = " path('ebook/api/creator-license-ocr/', miniapp_admin.creator_license_ocr),"
         urls.write_text(routes.replace('urlpatterns=[', 'urlpatterns=[\n' + route, 1), encoding='utf-8')
 
+    if 'def miniapp_workbench(' not in (stage / 'books/views.py').read_text(encoding='utf-8'):
+        patch(stage, 'books/views.py', miniapp / 'workbench-entry.patch')
+
     for name in ('app.js', 'static/ebook/app.js'):
         if name in targets and "location.hash.match(/^#page=" not in (stage / name).read_text():
             patch(stage, name, reading / 'app.js.patch')
@@ -134,6 +137,8 @@ with tempfile.TemporaryDirectory(prefix='ebook-sharing-check-') as folder:
         staged = stage / name
         if name.endswith('app.js') and "EBookDialogs.text('创建画册'" not in staged.read_text(encoding='utf-8'):
             patch(stage, name, studio / 'webview-app.patch')
+        if name.endswith('app.js') and 'function studioLoginEntry(' not in staged.read_text(encoding='utf-8'):
+            patch(stage, name, studio / 'miniapp-session.patch')
         if name.endswith('background-library.js'):
             if "EBookDialogs.text('背景名称'" not in staged.read_text(encoding='utf-8'):
                 patch(stage, name, studio / 'webview-background.patch')

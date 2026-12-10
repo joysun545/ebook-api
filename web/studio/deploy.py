@@ -42,6 +42,9 @@ share_dialog = '<dialog id="shareDialog">'
 if patched.count(share_dialog) != 1 or 'id="readerShare"' in source.replace(share_button, ""):
     parser.error("未找到唯一的分享弹窗或阅读工具栏已有其他分享按钮。")
 patched = patched.replace(share_dialog, share_sign_in + share_dialog, 1)
+miniapp_marker = '{% if miniapp_workbench %}<meta name="ebook-miniapp-workbench" content="1">{% endif %}'
+patched = patched.replace(miniapp_marker, "")
+patched = patched.replace("</head>", miniapp_marker + "</head>", 1)
 patched = re.sub(
     r"<!-- EBOOK STUDIO BEGIN -->.*?<!-- EBOOK STUDIO END -->\s*",
     "",
@@ -52,7 +55,7 @@ app_asset = re.compile(r"""(ebook/app\.js(?:['"]\s*%\})?)(\?[^"']*)?(?=["'])""")
 def version_app(match):
     query = (match[2] or "?")[1:].split("&")
     fields = [field for field in query if field and not field.startswith("shelf=")]
-    return match[1] + "?" + "&".join([*fields, "shelf=webview1"])
+    return match[1] + "?" + "&".join([*fields, "shelf=webview2"])
 
 patched, count = app_asset.subn(version_app, patched)
 if count != 1:

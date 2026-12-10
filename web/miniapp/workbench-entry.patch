@@ -1,0 +1,65 @@
+--- a/books/views.py
++++ b/books/views.py
+@@ -118,15 +118,36 @@
+ 
+ @ensure_csrf_cookie
+ def shell(request,key=None): return render(request,'app.html')
++def miniapp_workbench(request):
++    return (
++        request.GET.get('miniapp') == '1'
++        or request.session.get('ebook_miniapp_workbench', False)
++        or 'miniprogram' in request.headers.get('User-Agent', '').lower()
++    )
++
++
++def miniapp_return(request):
++    response = render(request, 'miniapp_return.html')
++    response['Cache-Control'] = 'private, no-store'
++    response['Referrer-Policy'] = 'no-referrer'
++    return response
++
++
+ @ensure_csrf_cookie
+ def landing(request):
++    if miniapp_workbench(request):
++        if request.user.is_authenticated and request.GET.get('login') != '1':
++            return redirect('/ebook/studio/?miniapp=1')
++        return miniapp_return(request)
+     destination='/ebook/console/' if request.user.is_authenticated and request.user.is_superuser else '/ebook/studio/'
+     return render(request,'landing.html',{'destination':destination})
+ @ensure_csrf_cookie
+ def studio(request):
+-    if not request.user.is_authenticated:return redirect('/ebook/?login=1')
++    embedded = miniapp_workbench(request)
++    if not request.user.is_authenticated:
++        return miniapp_return(request) if embedded else redirect('/ebook/?login=1')
+     if request.user.is_superuser:return redirect('/ebook/console/')
+-    return render(request,'app.html')
++    return render(request, 'app.html', {'miniapp_workbench': embedded})
+ @ensure_csrf_cookie
+ def console_page(request):
+     if not request.user.is_authenticated:return redirect('/ebook/?login=1')
+@@ -223,13 +244,22 @@
+     d=data(request);target='/ebook/console/' if request.user.is_superuser else '/ebook/studio/'
+     if d.get('book'):
+         user_only(request);b=owned(request,d['book']);target='/ebook/studio/?edit='+str(b.id)
++    if d.get('client') == 'miniapp' and request.headers.get('Authorization', '').startswith('Bearer '):
++        target += ('&' if '?' in target else '?') + 'miniapp=1'
+     return JsonResponse({'url':settings.PUBLIC_ORIGIN+'/ebook/bridge/?ticket='+ticket(request.user,'bridge',target)})
+ @require_GET
+ def bridge(request):
+     try:
+         user,target=redeem(request.GET.get('ticket',''),'bridge');login(request,user,backend='django.contrib.auth.backends.ModelBackend')
++        if target.endswith(('?miniapp=1', '&miniapp=1')):
++            request.session['ebook_miniapp_workbench'] = True
++        else:
++            request.session.pop('ebook_miniapp_workbench', None)
+         res=redirect(target);res['Cache-Control']='no-store';res['Referrer-Policy']='no-referrer';return res
+-    except RuleError:return HttpResponse('入口已过期，请返回小程序重新打开。',status=403)
++    except RuleError:
++        if miniapp_workbench(request):
++            return miniapp_return(request)
++        return HttpResponse('入口已过期，请返回小程序重新打开。',status=403)
+ @api(('POST',))
+ def desktop_code(request):
+     limit(request,'desktop-code',20)

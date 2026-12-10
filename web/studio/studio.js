@@ -1,6 +1,12 @@
 document.addEventListener('DOMContentLoaded', () => {
   const cards = document.getElementById('cards');
   const search = document.getElementById('search');
+  if (document.querySelector('meta[name="ebook-miniapp-workbench"]')) {
+    const home = document.querySelector('header a[href="/ebook/"]');
+    if (home) home.href = '/ebook/studio/?miniapp=1';
+    const logout = document.getElementById('logout');
+    if (logout) logout.textContent = '返回小程序';
+  }
 
   function updateEmptyMessage() {
     const empty = cards.querySelector(':scope > .empty');

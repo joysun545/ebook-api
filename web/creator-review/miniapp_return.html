@@ -1,0 +1,16 @@
+{% extends "creator_base.html" %}
+{% block title %}返回 E·BOOK 小程序{% endblock %}
+{% block content %}
+<h1>返回 E·BOOK 小程序</h1>
+<p>请返回小程序首页。需要继续编辑时，从首页重新打开创作工作台。</p>
+<button id="returnToMiniapp" type="button">返回小程序</button>
+<p id="returnHint" hidden>也可以点左上角返回。</p>
+<script src="https://res.wx.qq.com/open/js/jweixin-1.6.0.js"></script>
+<script>
+  document.getElementById('returnToMiniapp').addEventListener('click', () => {
+    const hint = document.getElementById('returnHint');
+    if (!window.wx?.miniProgram?.navigateBack) { hint.hidden = false; return; }
+    window.wx.miniProgram.navigateBack({delta: 1, fail: () => { hint.hidden = false; }});
+  });
+</script>
+{% endblock %}
