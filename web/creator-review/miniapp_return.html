@@ -1,12 +1,38 @@
 {% extends "creator_base.html" %}
-{% block title %}返回 E·BOOK 小程序{% endblock %}
+{% block title %}{% if workbench_retry %}正在打开创作工作台{% else %}返回 E·BOOK 小程序{% endif %}{% endblock %}
 {% block content %}
-<h1>返回 E·BOOK 小程序</h1>
-<p>请返回小程序首页。需要继续编辑时，从首页重新打开创作工作台。</p>
-<button id="returnToMiniapp" type="button">返回小程序</button>
-<p id="returnHint" hidden>也可以点左上角返回。</p>
-<script src="https://res.wx.qq.com/open/js/jweixin-1.6.0.js"></script>
+{% if workbench_retry %}
+<p id="retryStatus" role="status">正在重新打开创作工作台…</p>
+{% endif %}
+<section id="returnOptions"{% if workbench_retry %} hidden{% endif %}>
+  <h1>返回 E·BOOK 小程序</h1>
+  <p>请返回小程序首页。需要继续编辑时，从首页重新打开创作工作台。</p>
+  <button id="returnToMiniapp" type="button">返回小程序</button>
+  <p id="returnHint" hidden>也可以点左上角返回。</p>
+</section>
+{{ workbench_retry|json_script:"workbenchRetry" }}
+<script src="https://res.wx.qq.com/open/js/jweixin-1.6.0.js" async></script>
 <script>
+  const retry = JSON.parse(document.getElementById('workbenchRetry').textContent);
+  const options = document.getElementById('returnOptions');
+  const status = document.getElementById('retryStatus');
+  const showReturn = () => {
+    if (status) status.hidden = true;
+    options.hidden = false;
+  };
+  if (retry) {
+    const deadline = Date.now() + 1500;
+    const reopen = () => {
+      if (window.wx?.miniProgram?.redirectTo) {
+        window.wx.miniProgram.redirectTo({url: retry, fail: showReturn});
+      } else if (Date.now() < deadline) {
+        setTimeout(reopen, 60);
+      } else {
+        showReturn();
+      }
+    };
+    reopen();
+  }
   document.getElementById('returnToMiniapp').addEventListener('click', () => {
     const hint = document.getElementById('returnHint');
     if (!window.wx?.miniProgram?.navigateBack) { hint.hidden = false; return; }

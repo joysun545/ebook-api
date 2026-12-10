@@ -161,6 +161,9 @@ with tempfile.TemporaryDirectory(prefix='ebook-sharing-check-') as folder:
     if 'def miniapp_workbench(' not in (stage / 'books/views.py').read_text(encoding='utf-8'):
         patch(stage, 'books/views.py', miniapp / 'workbench-entry.patch')
 
+    if 'ebook_miniapp_receipt' not in (stage / 'books/views.py').read_text(encoding='utf-8'):
+        patch(stage, 'books/views.py', miniapp / 'workbench-direct.patch')
+
     for name in ('app.js', 'static/ebook/app.js'):
         if name in targets and "location.hash.match(/^#page=" not in (stage / name).read_text():
             patch(stage, name, reading / 'app.js.patch')
