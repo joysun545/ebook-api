@@ -22,7 +22,24 @@ max_bytes = 5 * 1024 * 1024
 
 
 class ApplicationForm(forms.Form):
-    company_name = forms.CharField(label='企业名称', max_length=200)
+    license_ocr_proof = forms.CharField(widget=forms.HiddenInput, max_length=1500)
+
+    def __init__(self, *args, user, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.user = user
+
+    def clean(self):
+        from .license_ocr import verified_name
+
+        values = super().clean()
+        if 'license_image' in values and 'license_ocr_proof' in values:
+            try:
+                values['company_name'] = verified_name(
+                    values['license_ocr_proof'], values['license_image'], self.user.pk,
+                )
+            except RuleError as error:
+                self.add_error('license_image', error.message)
+        return values
     contact_name = forms.CharField(label='联系人', max_length=80)
     phone = forms.CharField(label='联系电话', max_length=32,
                             widget=forms.TextInput(attrs={'type': 'tel'}))
@@ -37,21 +54,24 @@ class ApplicationForm(forms.Form):
         return phone
 
     def clean_license_image(self):
-        upload = self.cleaned_data['license_image']
-        if upload.size > max_bytes:
-            raise forms.ValidationError('营业执照文件须小于或等于 5 MB。')
-        try:
-            with Image.open(upload, formats=('JPEG', 'PNG')) as image:
-                if image.width * image.height > 16_000_000:
-                    raise forms.ValidationError('图片尺寸过大，请缩小后上传。')
-                image = ImageOps.exif_transpose(image).convert('RGB')
-                buffer = BytesIO()
-                image.save(buffer, 'JPEG', quality=92, optimize=True)
-        except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError) as exc:
-            raise forms.ValidationError('请上传有效的 JPG 或 PNG 图片。') from exc
-        if buffer.tell() > max_bytes:
-            raise forms.ValidationError('处理后的图片超过 5 MB，请缩小后上传。')
-        return buffer.getvalue()
+        return normalize_license(self.cleaned_data['license_image'])
+
+
+def normalize_license(upload):
+    if upload.size > max_bytes:
+        raise forms.ValidationError('营业执照文件须小于或等于 5 MB。')
+    try:
+        with Image.open(upload, formats=('JPEG', 'PNG')) as image:
+            if image.width * image.height > 16_000_000:
+                raise forms.ValidationError('图片尺寸过大，请缩小后上传。')
+            image = ImageOps.exif_transpose(image).convert('RGB')
+            buffer = BytesIO()
+            image.save(buffer, 'JPEG', quality=92, optimize=True)
+    except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError) as exc:
+        raise forms.ValidationError('请上传有效的 JPG 或 PNG 图片。') from exc
+    if buffer.tell() > max_bytes:
+        raise forms.ValidationError('处理后的图片超过 5 MB，请缩小后上传。')
+    return buffer.getvalue()
 
 
 class DecisionForm(forms.Form):
@@ -86,7 +106,7 @@ def apply(request):
     if request.method == 'POST':
         if account.can_create_books or (current and current.status == 'pending'):
             return HttpResponse('当前状态无法再次申请。', status=409)
-        form = ApplicationForm(request.POST, request.FILES)
+        form = ApplicationForm(request.POST, request.FILES, user=request.user)
         if form.is_valid():
             try:
                 save_application(request.user, form.cleaned_data)
@@ -94,7 +114,7 @@ def apply(request):
                 return HttpResponse(error.message, status=error.status)
             return redirect('ebook-creator-apply')
     else:
-        form = ApplicationForm(initial={
+        form = ApplicationForm(user=request.user, initial={
             'company_name': current.company_name if current else account.company_name,
             'contact_name': current.contact_name if current else account.real_name,
             'phone': current.phone if current else account.phone,
@@ -111,7 +131,7 @@ def save_application(user, values):
         if user.is_superuser or account.can_create_books or current:
             raise RuleError('当前状态无法再次申请。', 409)
         CreatorApplication.objects.update_or_create(
-            user=user, defaults={**values, 'status': 'pending', 'reason': '',
+            user=user, defaults={**{key: values[key] for key in ('company_name', 'contact_name', 'phone', 'license_image')}, 'status': 'pending', 'reason': '',
                                  'reviewed_at': None, 'reviewed_by': None},
         )
 

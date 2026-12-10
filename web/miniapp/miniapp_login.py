@@ -167,7 +167,7 @@ def creator_application(request):
         raise RuleError('超级管理员无需申请创作权限', 403)
     if request.method == 'POST':
         limit(request, 'miniapp-creator-application', 10)
-        form = ApplicationForm(request.POST, request.FILES)
+        form = ApplicationForm(request.POST, request.FILES, user=user)
         if not form.is_valid():
             raise RuleError(next(iter(form.errors.values()))[0])
         save_application(user, form.cleaned_data)
@@ -181,3 +181,22 @@ def creator_application(request):
         'application': current,
         'initial': {'company_name': account.company_name, 'contact_name': account.real_name, 'phone': account.phone},
     })
+
+@api(('POST',))
+def creator_license_ocr(request):
+    from django.core.exceptions import ValidationError
+    from .creator_review import normalize_license
+    from .license_ocr import recognize
+
+    if request.user.is_superuser:
+        raise RuleError('超级管理员无需申请创作权限', 403)
+    limit(request, 'creator-license-ocr', 12)
+    upload = request.FILES.get('license_image')
+    if not upload:
+        raise RuleError('请选择营业执照图片。')
+    try:
+        image = normalize_license(upload)
+    except ValidationError as error:
+        raise RuleError(error.messages[0]) from None
+    name, proof = recognize(image, request.user.pk)
+    return response({'company_name': name, 'proof': proof})

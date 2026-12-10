@@ -112,6 +112,11 @@ with tempfile.TemporaryDirectory(prefix='ebook-sharing-check-') as folder:
         route = " path('ebook/api/miniapp/creator-application/', miniapp_admin.creator_application),"
         urls.write_text(routes.replace('urlpatterns=[', 'urlpatterns=[\n' + route, 1), encoding='utf-8')
 
+    routes = urls.read_text(encoding='utf-8')
+    if 'creator-license-ocr/' not in routes:
+        route = " path('ebook/api/creator-license-ocr/', miniapp_admin.creator_license_ocr),"
+        urls.write_text(routes.replace('urlpatterns=[', 'urlpatterns=[\n' + route, 1), encoding='utf-8')
+
     for name in ('app.js', 'static/ebook/app.js'):
         if name in targets and "location.hash.match(/^#page=" not in (stage / name).read_text():
             patch(stage, name, reading / 'app.js.patch')
@@ -121,6 +126,7 @@ with tempfile.TemporaryDirectory(prefix='ebook-sharing-check-') as folder:
         'books/management/commands/bind_miniapp_admin.py': miniapp / 'bind_miniapp_admin.py',
         'books/miniapp_login.py': miniapp / 'miniapp_login.py',
         'books/pldp_bridge.py': bridge / 'pldp_bridge.py',
+        'books/license_ocr.py': review / 'license_ocr.py',
         'books/creator_review.py': review / 'creator_review.py',
         'books/migrations/0006_reading_accounts.py': reading / '0006_reading_accounts.py',
         'books/migrations/0007_creator_application.py': review / '0007_creator_application.py',

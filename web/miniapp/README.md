@@ -49,3 +49,15 @@
 ## 扫码接口
 
 浏览器使用同源 Cookie 和 CSRF 验证创建挑战、轮询和领取。小程序调用 `wechat-login/` 获取 E·BOOK Bearer 凭证，在明确同意后提交确认。二维码三分钟过期，并以一次性状态更新防止重复领取。扫码结果既不包含用户信息，也不包含登录凭证。
+
+## 营业执照识别
+
+原生小程序和网页申请表共用服务器本地的 Tesseract 中文 OCR。Ubuntu 安装：
+
+```bash
+apt-get update
+apt-get install -y tesseract-ocr tesseract-ocr-chi-sim
+tesseract --list-langs
+```
+
+列表应包含 `chi_sim` 和 `eng`。识别接口需要已登录。识别凭证在 30 分钟内有效，提交时须使用识别时的同一张图片。企业名称以服务端识别结果为准。

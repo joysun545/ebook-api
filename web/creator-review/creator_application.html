@@ -17,8 +17,57 @@
   {% endif %}
   <form method="post" enctype="multipart/form-data">
     {% csrf_token %}
-    {{ form.as_p }}
-    <button type="submit">提交申请</button>
+    {{ form.non_field_errors }}
+    <p>{{ form.license_image.label_tag }}{{ form.license_image }}{{ form.license_image.errors }}</p>
+    <p><strong>企业名称</strong> <output id="licenseName">上传执照后自动识别</output></p>
+    <p id="licenseStatus" role="status"></p>
+    {{ form.license_ocr_proof }}{{ form.license_ocr_proof.errors }}
+    <p>{{ form.contact_name.label_tag }}{{ form.contact_name }}{{ form.contact_name.errors }}</p>
+    <p>{{ form.phone.label_tag }}{{ form.phone }}{{ form.phone.errors }}</p>
+    <button id="submitApplication" type="submit" disabled>提交申请</button>
   </form>
+  <script>
+  (() => {
+    const input = document.getElementById('id_license_image');
+    const proof = document.getElementById('id_license_ocr_proof');
+    const submit = document.getElementById('submitApplication');
+    const name = document.getElementById('licenseName');
+    const status = document.getElementById('licenseStatus');
+    let run = 0;
+    proof.value = '';
+    input.addEventListener('change', async () => {
+      const current = ++run;
+      const file = input.files[0];
+      proof.value = '';
+      submit.disabled = true;
+      name.textContent = '上传执照后自动识别';
+      status.textContent = '';
+      if (!file) return;
+      if (file.size > 5 * 1024 * 1024) {
+        status.textContent = '营业执照图片最大 5 MB。';
+        return;
+      }
+      const form = new FormData();
+      form.append('license_image', file);
+      status.textContent = '正在识别营业执照…';
+      try {
+        const response = await fetch('/ebook/api/creator-license-ocr/', {
+          method: 'POST', body: form,
+          headers: {'X-CSRFToken': document.querySelector('[name=csrfmiddlewaretoken]').value},
+        });
+        if (current !== run) return;
+        const result = await response.json().catch(() => ({}));
+        if (current !== run) return;
+        if (!response.ok || !result.proof) throw new Error(result.error || '识别失败，请重试。');
+        name.textContent = result.company_name;
+        proof.value = result.proof;
+        status.textContent = '';
+        submit.disabled = false;
+      } catch (error) {
+        if (current === run) status.textContent = error.message;
+      }
+    });
+  })();
+  </script>
 {% endif %}
 {% endblock %}
