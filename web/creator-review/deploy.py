@@ -2,6 +2,7 @@
 import argparse
 from pathlib import Path
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -41,6 +42,13 @@ with tempfile.TemporaryDirectory(prefix='ebook-sharing-check-') as folder:
     source_asset = app / 'static/ebook/app.js'
     if source_asset.is_file() and source_asset.resolve() != targets['app.js'].resolve():
         targets['static/ebook/app.js'] = source_asset
+    for name, target in tuple(targets.items()):
+        if name.endswith('app.js'):
+            companion = target.with_name('background-library.js')
+            if companion.is_file():
+                targets[name.removesuffix('app.js') + companion.name] = companion
+    if (app / 'templates/backgrounds.html').is_file():
+        targets['templates/backgrounds.html'] = app / 'templates/backgrounds.html'
     for name, target in targets.items():
         staged = stage / name
         staged.parent.mkdir(parents=True, exist_ok=True)
@@ -120,6 +128,21 @@ with tempfile.TemporaryDirectory(prefix='ebook-sharing-check-') as folder:
     for name in ('app.js', 'static/ebook/app.js'):
         if name in targets and "location.hash.match(/^#page=" not in (stage / name).read_text():
             patch(stage, name, reading / 'app.js.patch')
+
+    studio = web / 'studio'
+    for name in targets:
+        staged = stage / name
+        if name.endswith('app.js') and "EBookDialogs.text('创建画册'" not in staged.read_text(encoding='utf-8'):
+            patch(stage, name, studio / 'webview-app.patch')
+        if name.endswith('background-library.js'):
+            if "EBookDialogs.text('背景名称'" not in staged.read_text(encoding='utf-8'):
+                patch(stage, name, studio / 'webview-background.patch')
+                dialogs = (studio / 'browser-dialogs.js').read_text(encoding='utf-8')
+                staged.write_text(dialogs + '\n' + staged.read_text(encoding='utf-8'), encoding='utf-8')
+        if name == 'templates/backgrounds.html':
+            source = staged.read_text(encoding='utf-8')
+            pattern = r"""(ebook/background-library\.js(?:['"]\s*%\})?)(\?[^"']*)?(?=["'])"""
+            staged.write_text(re.sub(pattern, lambda match: match[1] + '?studio=webview1', source), encoding='utf-8')
 
     additions = {
         'books/migrations/0008_miniapp_admin_binding.py': miniapp / '0008_miniapp_admin_binding.py',

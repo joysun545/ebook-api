@@ -52,16 +52,19 @@ app_asset = re.compile(r"""(ebook/app\.js(?:['"]\s*%\})?)(\?[^"']*)?(?=["'])""")
 def version_app(match):
     query = (match[2] or "?")[1:].split("&")
     fields = [field for field in query if field and not field.startswith("shelf=")]
-    return match[1] + "?" + "&".join([*fields, "shelf=reading2"])
+    return match[1] + "?" + "&".join([*fields, "shelf=webview1"])
 
 patched, count = app_asset.subn(version_app, patched)
 if count != 1:
     parser.error("未找到唯一的画册主页脚本引用。")
 
+background_asset = re.compile(r"""(ebook/background-library\.js(?:['"]\s*%\})?)(\?[^"']*)?(?=["'])""")
+patched = background_asset.sub(version_app, patched)
+
 css = (directory / "studio.css").read_text(encoding="utf-8")
 script = "\n".join(
     (directory / file).read_text(encoding="utf-8")
-    for file in ("studio.js", "reader-fullscreen.js", "reader-share.js")
+    for file in ("browser-dialogs.js", "studio.js", "reader-fullscreen.js", "reader-share.js")
 )
 block = f"<!-- EBOOK STUDIO BEGIN -->\n<style>\n{css}</style>\n<script>\n{script}</script>\n<!-- EBOOK STUDIO END -->\n"
 patched = patched.replace("</head>", block + "</head>", 1)

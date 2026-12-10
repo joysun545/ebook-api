@@ -1,0 +1,44 @@
+--- a/app.js
++++ b/app.js
+@@ -14,7 +14,7 @@
+ $('cards').querySelectorAll('[data-edit]').forEach(el=>el.onclick=safe(()=>openEditor(el.dataset.edit)));
+ $('cards').querySelectorAll('[data-read]').forEach(el=>el.onclick=safe(()=>{const b=books.find(x=>x.id===el.dataset.read);if(!b.owned){location.assign('/ebook/read/'+b.share+'/');return;}if(!me.usable)throw Error('当前已冻结，请联系超级管理员开通权限');if(b.published)return openPublic(b.share);return openReader(b,null);}));
+ $('cards').querySelectorAll('[data-share]').forEach(el=>el.onclick=()=>showShare(books.find(x=>x.id===el.dataset.share)));
+-$('cards').querySelectorAll('[data-delete]').forEach(el=>el.onclick=safe(async()=>{const b=books.find(x=>x.id===el.dataset.delete);if(!confirm(`确定删除“${b.title}”？原分享链接将失效。`))return;await api(`books/${b.id}/`,'DELETE',{revision:b.revision});await loadShelf();}));}
++$('cards').querySelectorAll('[data-delete]').forEach(el=>el.onclick=safe(async()=>{const b=books.find(x=>x.id===el.dataset.delete);if(!await window.EBookDialogs.confirm(`确定删除“${b.title}”？原分享链接将失效。`))return;await api(`books/${b.id}/`,'DELETE',{revision:b.revision});await loadShelf();}));}
+ async function openEditor(id){await flush();me=await api('me/');if(!me.capacity.active)throw Error('使用期限已到，请联系超级管理员续期');book=await api(`books/${id}/`);selected=0;dirty=false;show('editor');renderEditor();}
+ function lock(on){busy=on;$('editor').querySelectorAll('input,select,button').forEach(el=>el.disabled=on);}
+ function renderEditor(){if(!book)return;$('title').value=book.title;['theme','effect','ratio'].forEach(k=>$(k).value=book.settings[k]);$('saveState').textContent='已保存';renderPages();renderPage();}
+@@ -25,17 +25,28 @@
+ async function flush(){clearTimeout(saveTimer);if(saving)await saving;if(!dirty||!book)return;lock(true);$('saveState').textContent='保存中…';saving=(async()=>{try{const updated=await api(`books/${book.id}/`,'PUT',book);book=updated;dirty=false;$('saveState').textContent='已保存';}catch(e){$('saveState').textContent=e.status===409?'另一端已修改；本机输入保留，请先核对':'未保存，请重试或刷新';throw e;}finally{lock(false);saving=null;}})();await saving;}
+ ['title','theme','effect'].forEach(k=>$(k).oninput=()=>{if(busy)return;if(k==='title')book.title=$(k).value;else book.settings[k]=$(k).value;changed();if(k==='ratio')renderPage();});
+ ['pageTitle','spread','fit','focalX','focalY'].forEach(k=>$(k).oninput=()=>{const p=book?.pages[selected];if(!p||busy)return;if(k==='pageTitle')p.title=$(k).value;else if(k==='spread')p.spread=$(k).checked;else if(k==='fit')p.fit=$(k).value;else p[k==='focalX'?'focal_x':'focal_y']=Number($(k).value);changed();renderPages();if(k!=='pageTitle')renderPage();});
+-bind('create',async()=>{const title=prompt('为电子书取个名字','我的电子书');if(!title?.trim())return;const b=await api('books/','POST',{title});await openEditor(b.id);});
++bind('create',async()=>{
++ const button=$('create');
++ button.disabled=true;
++ try {
++  const title=await window.EBookDialogs.text('创建画册','我的画册','画册名称','创建');
++  if(!title)return;
++  const created=await api('books/','POST',{title});
++  await openEditor(created.id);
++ } finally {
++  button.disabled=false;
++ }
++});
+ bind('back',loadShelf);bind('library',loadShelf);bind('logout',async()=>{await flush();await api('logout/','POST',{});location.href='/ebook/?login=1';});
+ $('search').oninput=renderCards;
+ $('upload').onchange=safe(async e=>{const files=[...e.target.files];await flush();lock(true);try{for(let i=0;i<files.length;i++){toast(`上传 ${i+1}/${files.length}：${files[i].name}`);const f=new FormData();f.append('file',files[i]);f.append('revision',book.revision);book=await api(`books/${book.id}/upload/`,'POST',f);selected=book.pages.length-1;renderEditor();}toast('图片已上传');}finally{lock(false);$('upload').value='';renderEditor();}});
+ for(const [id,dir] of [['up',-1],['down',1]])bind(id,()=>{const to=selected+dir;if(to<0||to>=book.pages.length)return;[book.pages[selected],book.pages[to]]=[book.pages[to],book.pages[selected]];selected=to;changed();renderPages();renderPage();});
+-bind('deletePage',async()=>{if(!book.pages[selected]||!confirm('删除当前页面？已发布版本在再次发布前保持不变。'))return;await flush();book=await api(`books/${book.id}/pages/${book.pages[selected].id}/`,'DELETE',{revision:book.revision});selected=Math.max(0,Math.min(selected,book.pages.length-1));renderEditor();});
++bind('deletePage',async()=>{if(!book.pages[selected]||!await window.EBookDialogs.confirm('删除当前页面？已发布版本在再次发布前保持不变。'))return;await flush();book=await api(`books/${book.id}/pages/${book.pages[selected].id}/`,'DELETE',{revision:book.revision});selected=Math.max(0,Math.min(selected,book.pages.length-1));renderEditor();});
+ bind('publish',async()=>{await flush();book=await api(`books/${book.id}/publish/`,'POST',{revision:book.revision});toast('已发布，分享链接已更新');renderEditor();showShare(book);});
+-bind('unpublish',async()=>{if(!confirm('撤销后原分享链接将永久失效，是否继续？'))return;await flush();book=await api(`books/${book.id}/publish/`,'DELETE',{revision:book.revision});toast('已撤销发布');renderEditor();});
++bind('unpublish',async()=>{if(!await window.EBookDialogs.confirm('撤销后原分享链接将永久失效，是否继续？'))return;await flush();book=await api(`books/${book.id}/publish/`,'DELETE',{revision:book.revision});toast('已撤销发布');renderEditor();});
+ bind('preview',async()=>{await flush();openReader(book,null);});bind('share',()=>showShare(book));
+ function showShare(b){if(!b?.share){toast('请先发布电子书');return;}$('shareUrl').value=location.origin+'/ebook/read/'+b.share+'/';$('shareDialog').showModal();}
+-bind('copyUrl',async()=>{await navigator.clipboard.writeText($('shareUrl').value);toast('链接已复制');});bind('closeShare',()=>$('shareDialog').close());
++bind('copyUrl',async()=>{const copied=await window.EBookDialogs.copy($('shareUrl'));toast(copied?'链接已复制':'请长按选中的链接复制');});bind('closeShare',()=>$('shareDialog').close());
+ async function openPublic(key){const d=await api(`read/${key}/`);openReader(d,key);
+  const page = location.pathname === '/ebook/read/'+key+'/' && location.hash.match(/^#page=(\d+)$/);
+  if(page){
