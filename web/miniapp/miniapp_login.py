@@ -153,3 +153,31 @@ def application_decision(request, pk):
         raise RuleError('请选择通过或退回，退回时须填写原因')
     review_application(request.user, pk, form.cleaned_data)
     return response({'ok': True})
+
+
+@api(('GET', 'POST'))
+def creator_application(request):
+    from .creator_review import ApplicationForm, save_application
+    from .domain import profile
+    from .models import CreatorApplication
+
+    mini_user(request)
+    user = request.user
+    if user.is_superuser:
+        raise RuleError('超级管理员无需申请创作权限', 403)
+    if request.method == 'POST':
+        limit(request, 'miniapp-creator-application', 10)
+        form = ApplicationForm(request.POST, request.FILES)
+        if not form.is_valid():
+            raise RuleError(next(iter(form.errors.values()))[0])
+        save_application(user, form.cleaned_data)
+
+    account = profile(user)
+    current = CreatorApplication.objects.filter(user=user).values(
+        'status', 'reason', 'company_name', 'contact_name', 'phone', 'submitted_at',
+    ).first()
+    return response({
+        'can_create_books': account.can_create_books,
+        'application': current,
+        'initial': {'company_name': account.company_name, 'contact_name': account.real_name, 'phone': account.phone},
+    })

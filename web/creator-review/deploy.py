@@ -107,6 +107,11 @@ with tempfile.TemporaryDirectory(prefix='ebook-sharing-check-') as folder:
         admin_routes = (miniapp / 'admin-urls.fragment').read_text(encoding='utf-8').rstrip()
         urls.write_text(routes.replace('urlpatterns=[', admin_routes, 1), encoding='utf-8')
 
+    routes = urls.read_text(encoding='utf-8')
+    if 'miniapp/creator-application/' not in routes:
+        route = " path('ebook/api/miniapp/creator-application/', miniapp_admin.creator_application),"
+        urls.write_text(routes.replace('urlpatterns=[', 'urlpatterns=[\n' + route, 1), encoding='utf-8')
+
     for name in ('app.js', 'static/ebook/app.js'):
         if name in targets and "location.hash.match(/^#page=" not in (stage / name).read_text():
             patch(stage, name, reading / 'app.js.patch')

@@ -88,16 +88,10 @@ def apply(request):
             return HttpResponse('当前状态无法再次申请。', status=409)
         form = ApplicationForm(request.POST, request.FILES)
         if form.is_valid():
-            with transaction.atomic():
-                account = Profile.objects.select_for_update().get(pk=account.pk)
-                current = CreatorApplication.objects.defer('license_image').filter(user=request.user).first()
-                if account.can_create_books or (current and current.status == 'pending'):
-                    return HttpResponse('当前状态无法再次申请。', status=409)
-                CreatorApplication.objects.update_or_create(
-                    user=request.user,
-                    defaults={**form.cleaned_data, 'status': 'pending', 'reason': '',
-                              'reviewed_at': None, 'reviewed_by': None},
-                )
+            try:
+                save_application(request.user, form.cleaned_data)
+            except RuleError as error:
+                return HttpResponse(error.message, status=error.status)
             return redirect('ebook-creator-apply')
     else:
         form = ApplicationForm(initial={
@@ -108,6 +102,18 @@ def apply(request):
     return render(request, 'creator_application.html', {
         'application': current, 'form': form, 'can_create_books': account.can_create_books,
     })
+
+
+def save_application(user, values):
+    with transaction.atomic():
+        account = Profile.objects.select_for_update().get(pk=profile(user).pk)
+        current = CreatorApplication.objects.filter(user=user, status='pending').exists()
+        if user.is_superuser or account.can_create_books or current:
+            raise RuleError('当前状态无法再次申请。', 409)
+        CreatorApplication.objects.update_or_create(
+            user=user, defaults={**values, 'status': 'pending', 'reason': '',
+                                 'reviewed_at': None, 'reviewed_by': None},
+        )
 
 
 @never_cache
@@ -156,7 +162,7 @@ def review_application(reviewer, pk, values):
         if application.status != 'pending':
             raise RuleError('该申请已经处理。', 409)
         application.status = decision
-        application.reason = form.cleaned_data['reason'] if decision == 'rejected' else ''
+        application.reason = values['reason'] if decision == 'rejected' else ''
         application.reviewed_at = timezone.now()
         application.reviewed_by = reviewer
         application.save(update_fields=['status', 'reason', 'reviewed_at', 'reviewed_by'])
