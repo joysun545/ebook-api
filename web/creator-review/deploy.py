@@ -171,6 +171,19 @@ with tempfile.TemporaryDirectory(prefix='ebook-sharing-check-') as folder:
     if 'ebook_miniapp_receipt' not in (stage / 'books/views.py').read_text(encoding='utf-8'):
         patch(stage, 'books/views.py', miniapp / 'workbench-direct.patch')
 
+    views = stage / 'books/views.py'
+    source = views.read_text(encoding='utf-8')
+    marker = "        miniapp_sections = {'backgrounds': '/ebook/backgrounds/', 'profile': '/ebook/profile/'}"
+    if marker not in source:
+        anchor = "        target += ('&' if '?' in target else '?') + 'miniapp=1'"
+        if source.count(anchor) != 1:
+            raise SystemExit('无法定位小程序工作台登录入口')
+        source = source.replace(anchor, marker + "\n"
+                                "        if not d.get('book') and isinstance(d.get('section'), str):\n"
+                                "            target = miniapp_sections.get(d['section'], target)\n"
+                                + anchor, 1)
+        views.write_text(source, encoding='utf-8')
+
     for name in ('app.js', 'static/ebook/app.js'):
         if name in targets and "location.hash.match(/^#page=" not in (stage / name).read_text():
             patch(stage, name, reading / 'app.js.patch')
