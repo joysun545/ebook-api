@@ -214,7 +214,25 @@ with tempfile.TemporaryDirectory(prefix='ebook-sharing-check-') as folder:
                 source = source.replace('</head>', f'<style id="ebook-background-scroll">{css}</style>\n</head>', 1)
             staged.write_text(source, encoding='utf-8')
 
+    routes = urls.read_text(encoding='utf-8')
+    if 'share_preview.reader' not in routes:
+        routes, count = re.subn(
+            r"""(?P<quote>['"])ebook/read/<uuid:key>/(?P=quote),\s*v\.shell""",
+            "'ebook/read/<uuid:key>/', share_preview.reader",
+            routes,
+        )
+        anchor = 'urlpatterns=['
+        if count != 1 or routes.count(anchor) != 1:
+            parser.error('未找到唯一的 E·BOOK 公开阅读路由。')
+        routes = 'from books import share_preview\n' + routes.replace(
+            anchor,
+            "urlpatterns=[\n path('ebook/read/<uuid:key>/cover/<uuid:asset_id>/', share_preview.cover),",
+            1,
+        )
+        urls.write_text(routes, encoding='utf-8')
+
     additions = {
+        'books/share_preview.py': web / 'sharing/share_preview.py',
         'books/migrations/0008_miniapp_admin_binding.py': miniapp / '0008_miniapp_admin_binding.py',
         'books/management/commands/bind_miniapp_admin.py': miniapp / 'bind_miniapp_admin.py',
         'books/miniapp_login.py': miniapp / 'miniapp_login.py',

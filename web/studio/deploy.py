@@ -24,6 +24,14 @@ patched = patched.replace(
     '<button id="library">我的书架</button>',
     '<button id="library">我的画册</button>',
 ).replace("<title>EBookPlatform · 云端书房</title>", "<title>E·BOOK · 企业画册</title>")
+metadata = (directory.parent / "sharing/share-meta.html").read_text(encoding="utf-8")
+patched = re.sub(r"<!-- EBOOK SHARE META BEGIN -->.*?<!-- EBOOK SHARE META END -->\s*", "",
+                 patched, flags=re.S)
+patched = patched.replace("<title>E·BOOK · 企业画册</title>",
+                          "<title>{% if share_preview %}{{ share_preview.title }} · E·BOOK"
+                          "{% else %}E·BOOK · 企业画册{% endif %}</title>", 1)
+patched = patched.replace("</head>", "<!-- EBOOK SHARE META BEGIN -->\n" + metadata
+                          + "<!-- EBOOK SHARE META END -->\n</head>", 1)
 button = '<button type="button" id="readerFullscreen" aria-pressed="false">全屏阅读</button>'
 share_button = '<button type="button" id="readerShare" hidden>分享</button>'
 share_sign_in = (
