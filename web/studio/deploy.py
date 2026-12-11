@@ -32,13 +32,25 @@ share_sign_in = (
     '<a class="button primary" href="/ebook/?login=1">微信登录</a>'
     '<form method="dialog"><button>关闭</button></form></dialog>'
 )
-patched = patched.replace(share_button, "").replace(share_sign_in, "")
+patched = re.sub(r'<dialog id="readerShareSignIn"[^>]*>.*?</dialog>', "", patched, flags=re.S)
+patched = patched.replace(share_button, "")
 patched = patched.replace(button, "")
 next_page = '<button id="next">下一页 →</button>'
 if patched.count(next_page) != 1 or 'id="readerFullscreen"' in patched:
     parser.error("未找到唯一的阅读器翻页工具栏。")
 patched = patched.replace(next_page, next_page + share_button + button, 1)
 share_dialog = '<dialog id="shareDialog">'
+share_channels = (
+    '<div id="webShareChannels" class="share-channels">'
+    '<button type="button" id="shareToApps" hidden>分享到应用</button>'
+    '<button type="button" id="shareToWeChat">微信扫码</button>'
+    '<a id="shareByEmail" class="button">邮件</a>'
+    '<div id="shareQr" hidden><p>用微信扫一扫打开画册，再从微信菜单分享给好友。</p>'
+    '<div id="shareQrImage"></div></div></div>'
+)
+patched = re.sub(r'<div id="webShareChannels".*?</div></div></div>', '', patched, flags=re.S)
+patched = patched.replace('<button id="closeShare">关闭</button>', share_channels + '<button id="closeShare">关闭</button>', 1)
+
 if patched.count(share_dialog) != 1 or 'id="readerShare"' in source.replace(share_button, ""):
     parser.error("未找到唯一的分享弹窗或阅读工具栏已有其他分享按钮。")
 patched = patched.replace(share_dialog, share_sign_in + share_dialog, 1)
@@ -66,11 +78,24 @@ if count != 1:
 background_asset = re.compile(r"""(ebook/background-library\.js(?:['"]\s*%\})?)(\?[^"']*)?(?=["'])""")
 patched = background_asset.sub(version_app, patched)
 
+settings_button = '<button type="button" id="mobileEditorSettings" hidden>整书设置</button>'
+settings_dialog = '<dialog id="mobileEditorPanel"><button type="button" id="mobileEditorClose">返回画布</button></dialog>'
+patched = patched.replace(settings_button, "").replace(settings_dialog, "")
+editor_workspace = '</div><div class="workspace">'
+if patched.count(editor_workspace) != 1:
+    parser.error("未找到唯一的编辑器工作区。")
+patched = patched.replace(editor_workspace, settings_button + editor_workspace, 1)
+patched = re.sub(r'(<main id="editor"[^>]*>.*?)(</main>)',
+                 lambda match: match[1] + settings_dialog + match[2], patched, count=1, flags=re.S)
+
 css = (directory / "studio.css").read_text(encoding="utf-8")
 script = "\n".join(
     (directory / file).read_text(encoding="utf-8")
     for file in ("browser-dialogs.js", "studio.js", "reader-fullscreen.js", "reader-share.js")
 )
+qr = (directory.parent / "miniapp/qrcode.js").read_text(encoding="utf-8")
+# Keep the reader's encoder private even if the page loads another QR library.
+script = "const ebookShareQr = (() => {\n" + qr + "\nreturn qrcode;\n})();\n" + script
 block = f"<!-- EBOOK STUDIO BEGIN -->\n<style>\n{css}</style>\n<script>\n{script}</script>\n<!-- EBOOK STUDIO END -->\n"
 patched = patched.replace("</head>", block + "</head>", 1)
 if patched == source:

@@ -207,7 +207,12 @@ with tempfile.TemporaryDirectory(prefix='ebook-sharing-check-') as folder:
         if name == 'templates/backgrounds.html':
             source = staged.read_text(encoding='utf-8')
             pattern = r"""(ebook/background-library\.js(?:['"]\s*%\})?)(\?[^"']*)?(?=["'])"""
-            staged.write_text(re.sub(pattern, lambda match: match[1] + '?studio=webview1', source), encoding='utf-8')
+            source = re.sub(pattern, lambda match: match[1] + '?studio=webview1', source)
+            if '</head>' in source:
+                css = (studio / 'background-scroll.css').read_text(encoding='utf-8')
+                source = re.sub(r'<style id="ebook-background-scroll">.*?</style>\n?', '', source, flags=re.S)
+                source = source.replace('</head>', f'<style id="ebook-background-scroll">{css}</style>\n</head>', 1)
+            staged.write_text(source, encoding='utf-8')
 
     additions = {
         'books/migrations/0008_miniapp_admin_binding.py': miniapp / '0008_miniapp_admin_binding.py',

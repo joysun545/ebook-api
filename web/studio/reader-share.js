@@ -1,11 +1,27 @@
 document.addEventListener('DOMContentLoaded', () => {
   const match = location.pathname.match(/^\/ebook\/read\/([0-9a-f-]{36})\/$/i);
   const button = document.getElementById('readerShare');
-  if (!match || !button) return;
+  const reader = document.getElementById('reader');
+  const dialog = document.getElementById('shareDialog');
+  const input = document.getElementById('shareUrl');
+  const channels = document.getElementById('webShareChannels');
+  const apps = document.getElementById('shareToApps');
+  const email = document.getElementById('shareByEmail');
+  const qr = document.getElementById('shareQr');
+  const embedded = document.querySelector('meta[name="ebook-miniapp-workbench"]');
+
+  function syncReaderShare() {
+    button.hidden = reader.hidden || !match && (embedded || !readData?.share);
+  }
+  new MutationObserver(syncReaderShare).observe(reader, {attributes: true, attributeFilter: ['hidden']});
+  syncReaderShare();
 
   const signIn = document.getElementById('readerShareSignIn');
-  button.hidden = false;
   button.addEventListener('click', async () => {
+    if (!match) {
+      showShare(readData);
+      return;
+    }
     button.disabled = true;
     try {
       const csrf = document.cookie.split('; ').find(value => value.startsWith('ebook_csrf='));
@@ -21,12 +37,49 @@ document.addEventListener('DOMContentLoaded', () => {
       }
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || '暂时无法分享，请稍后重试');
-      document.getElementById('shareUrl').value = new URL(result.url, location.origin).href;
-      document.getElementById('shareDialog').showModal();
+      input.value = new URL(result.url, location.origin).href;
+      dialog.showModal();
     } catch (error) {
       toast(error instanceof SyntaxError ? '暂时无法分享，请稍后重试' : error.message);
     } finally {
       button.disabled = false;
     }
   });
-});
+
+  if (embedded) {
+    channels.hidden = true;
+    return;
+  }
+
+  function shareData() {
+    return {title: reader.hidden ? 'E·BOOK 企业画册' : readData?.title || 'E·BOOK 企业画册', url: input.value};
+  }
+
+  function updateChannels() {
+    const {title, url} = shareData();
+    apps.hidden = typeof navigator.share !== 'function' || Boolean(navigator.canShare && !navigator.canShare({title, url}));
+    email.href = 'mailto:?subject=' + encodeURIComponent(title) + '&body=' + encodeURIComponent(url);
+    qr.hidden = true;
+  }
+
+  new MutationObserver(() => { if (dialog.open) updateChannels(); })
+    .observe(dialog, {attributes: true, attributeFilter: ['open']});
+  apps.addEventListener('click', async () => {
+    try { await navigator.share(shareData()); }
+    catch (error) {
+      if (error.name !== 'AbortError') toast('暂时无法打开系统分享，可复制链接或使用微信扫码。');
+    }
+  });
+  document.getElementById('shareToWeChat').addEventListener('click', () => {
+    if (!qr.hidden) { qr.hidden = true; return; }
+    const code = ebookShareQr(0, 'M');
+    code.addData(input.value);
+    code.make();
+    const svg = code.createSvgTag(4, 12);
+    const image = new Image();
+    image.alt = '画册分享二维码';
+    image.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+    document.getElementById('shareQrImage').replaceChildren(image);
+    qr.hidden = false;
+  });
+}, {once: true});

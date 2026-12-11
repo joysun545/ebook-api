@@ -52,3 +52,35 @@ document.addEventListener('DOMContentLoaded', () => {
   new MutationObserver(updateEmptyMessage).observe(cards, {childList: true});
   updateEmptyMessage();
 }, {once: true});
+
+document.addEventListener('DOMContentLoaded', () => {
+  if (document.querySelector('meta[name="ebook-miniapp-workbench"]')) return;
+  document.documentElement.classList.add('ebook-standard-web');
+  const create = document.getElementById('create');
+  const apply = document.getElementById('creatorApply');
+  const syncApply = () => { apply.hidden = !create.hidden; };
+  new MutationObserver(syncApply).observe(create, {attributes: true, attributeFilter: ['hidden']});
+  syncApply();
+
+  const open = document.getElementById('mobileEditorSettings');
+  const panel = document.getElementById('mobileEditorPanel');
+  const properties = document.querySelector('#editor .properties');
+  if (!open || !panel || !properties) return;
+  const workspace = properties.parentElement;
+  const phone = matchMedia('(max-width: 760px)');
+  function syncEditor() {
+    open.hidden = !phone.matches;
+    if (!phone.matches && panel.open) panel.close();
+  }
+  open.addEventListener('click', () => {
+    panel.append(properties);
+    panel.showModal();
+  });
+  document.getElementById('mobileEditorClose').addEventListener('click', () => panel.close());
+  panel.addEventListener('close', () => {
+    workspace.append(properties);
+    open.focus();
+  });
+  phone.addEventListener('change', syncEditor);
+  syncEditor();
+}, {once: true});
