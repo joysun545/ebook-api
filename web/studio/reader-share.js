@@ -1,5 +1,6 @@
 document.addEventListener('DOMContentLoaded', () => {
-  const match = location.pathname.match(/^\/ebook\/read\/([0-9a-f-]{36})\/$/i);
+  const publicKey = location.pathname.match(/^\/ebook\/read\/([0-9a-f-]{36})\/$/i)?.[1];
+  const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
   const button = document.getElementById('readerShare');
   const reader = document.getElementById('reader');
   const dialog = document.getElementById('shareDialog');
@@ -10,27 +11,33 @@ document.addEventListener('DOMContentLoaded', () => {
   const qr = document.getElementById('shareQr');
   const embedded = document.querySelector('meta[name="ebook-miniapp-workbench"]');
 
+  function currentShareKey() {
+    // The published snapshot omits the key; openReader receives it separately
+    // even when reading starts from the shelf without changing the browser URL.
+    const key = publicKey || (!embedded && (shareKey || readData?.share));
+    return uuid.test(key || '') ? key : '';
+  }
+
   function syncReaderShare() {
-    button.hidden = reader.hidden || !match && (embedded || !readData?.share);
+    button.hidden = reader.hidden || !currentShareKey();
   }
   new MutationObserver(syncReaderShare).observe(reader, {attributes: true, attributeFilter: ['hidden']});
   syncReaderShare();
 
   const signIn = document.getElementById('readerShareSignIn');
   button.addEventListener('click', async () => {
-    if (!match) {
-      showShare(readData);
-      return;
-    }
+    const key = currentShareKey();
+    if (!key) return;
+    const readPath = '/ebook/read/' + key + '/';
     button.disabled = true;
     try {
       const csrf = document.cookie.split('; ').find(value => value.startsWith('ebook_csrf='));
-      const response = await fetch(`/ebook/api/read/${match[1]}/share/`, {
+      const response = await fetch(`/ebook/api/read/${key}/share/`, {
         method: 'POST',
         headers: csrf ? {'X-CSRFToken': decodeURIComponent(csrf.slice('ebook_csrf='.length))} : {},
       });
       if (response.status === 401) {
-        const returnTo = location.pathname + '#page=' + readIndex;
+        const returnTo = readPath + '#page=' + readIndex;
         signIn.querySelector('a').href = '/ebook/?login=1&next=' + encodeURIComponent(returnTo);
         signIn.showModal();
         return;
