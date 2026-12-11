@@ -8,6 +8,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const channels = document.getElementById('webShareChannels');
   const apps = document.getElementById('shareToApps');
   const email = document.getElementById('shareByEmail');
+  const browserLink = document.getElementById('openBrowserShareLink');
   const qr = document.getElementById('shareQr');
   const embedded = document.querySelector('meta[name="ebook-miniapp-workbench"]');
 
@@ -65,6 +66,7 @@ document.addEventListener('DOMContentLoaded', () => {
   function updateChannels() {
     const {title, url} = shareData();
     apps.hidden = typeof navigator.share !== 'function' || Boolean(navigator.canShare && !navigator.canShare({title, url}));
+    browserLink.href = url;
     email.href = 'mailto:?subject=' + encodeURIComponent(title) + '&body=' + encodeURIComponent(url);
     qr.hidden = true;
   }

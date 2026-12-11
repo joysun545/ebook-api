@@ -43,6 +43,7 @@ share_dialog = '<dialog id="shareDialog">'
 share_channels = (
     '<div id="webShareChannels" class="share-channels">'
     '<button type="button" id="shareToApps" hidden>分享到应用</button>'
+    '<a id="openBrowserShareLink" class="button" target="_blank" rel="noopener">打开链接用浏览器分享</a>'
     '<button type="button" id="shareToWeChat">微信扫码</button>'
     '<a id="shareByEmail" class="button">邮件</a>'
     '<div id="shareQr" hidden><p>用微信扫一扫打开画册，再从微信菜单分享给好友。</p>'
