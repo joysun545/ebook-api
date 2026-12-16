@@ -1,0 +1,33 @@
+{% load static %}<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>个人中心 · E·BOOK</title>
+<link rel="stylesheet" href="{% static 'ebook/profile.css' %}?v=040">
+</head><body>
+<header class="topbar"><a class="wordmark" href="/ebook/">E<span>·</span>BOOK</a><a class="backLink" id="headerBack" href="{{ return_url }}">{{ return_label }} ↗</a></header>
+<main class="profileLayout">
+  <aside class="summary"><div class="eyebrow">MY ACCOUNT / 个人中心</div><h1>让我们更好地<br>认识你。</h1><p class="intro">完善属于你的账号资料。<br>不影响已经拥有的身份与权限。</p>
+    <img id="portrait" src="{% static 'ebook/avatar-default.png' %}" alt="我的头像"><h2 id="displayNickname">正在加载…</h2><p id="roleSummary" class="muted"></p><p id="quotaSummary" class="muted"></p>
+    <div class="summaryNote">首次登录无需填写资料。<br>昵称用于展示，姓名独立保存。<br>资料只向本人及超级管理员提供。</div>
+  </aside>
+  <section class="editPanel">
+    <div id="status" role="status" hidden></div><button id="reload" type="button" hidden>重新加载资料</button>
+    <form id="profileForm">
+      <fieldset id="profileFields" disabled>
+        <section class="formSection"><div class="sectionTop"><h2>头像与昵称</h2><span>01</span></div><p class="hint">在这里上传图片或编辑显示昵称；在小程序内也可主动选择头像、使用微信昵称填写能力。</p>
+          <div class="avatarActions"><label class="uploadButton" for="avatarFile">选择 / 更换头像</label><input type="file" id="avatarFile" accept="image/jpeg,image/png,image/webp"><button id="clearAvatar" type="button">恢复默认头像</button></div>
+          <p class="hint">JPG、PNG、WebP，最大5MB、1200万像素。头像和文字在点击保存后一起生效。</p>
+          <label for="nickname">昵称</label><input id="nickname" name="nickname" maxlength="60" autocomplete="nickname" placeholder="请输入显示昵称" required>
+        </section>
+        <section class="formSection"><div class="sectionTop"><h2>联系资料</h2><span>02</span></div><p class="hint">可随时补充、修改或清空，不作为首次登录的强制条件。</p>
+          <label for="company_name">公司名称</label><input id="company_name" name="company_name" maxlength="200" autocomplete="organization" placeholder="请输入公司名称，无公司可留空">
+          <div class="formPair"><div><label for="real_name">姓名</label><input id="real_name" name="real_name" maxlength="80" autocomplete="name" placeholder="请输入姓名"></div><div><label for="phone">联系电话</label><input id="phone" name="phone" type="tel" maxlength="32" autocomplete="tel" placeholder="手机或座机，可带国家区号"></div></div>
+          <p class="hint">联系电话由本人填写，未经短信验证，不作为登录凭证。</p>
+        </section>
+        <section class="privacyNote"><h3>个人资料使用说明</h3><p>头像和昵称用于账号展示；公司名称、姓名和联系电话用于身份核对和服务联系。资料仅向本人和平台超级管理员提供，不进入电子书的公开分享页面。无需提交身份证、银行卡等无关信息。</p><p>可在本页清空联系资料或恢复默认头像；账号身份、OpenID和权限等级不能通过个人资料编辑修改。</p>
+          <label class="checkboxLabel"><input type="checkbox" id="acknowledged" required><span>我已阅读并同意以上资料使用说明，自愿提交填写的信息。</span></label>
+        </section>
+        <div class="bottomActions"><button class="primary" type="submit" id="saveProfile">保存个人资料</button><a id="formBack" href="{{ return_url }}">{{ return_label }}</a></div>
+      </fieldset>
+    </form>
+  </section>
+</main><footer>E·BOOK <span>你的表达，有名有姓。</span></footer>
+<script src="{% static 'ebook/profile.js' %}?v=040" defer></script></body></html>

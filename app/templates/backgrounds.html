@@ -1,0 +1,15 @@
+{% load static %}<!doctype html><html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>E·BOOK 背景素材库</title><link rel="stylesheet" href="{% static 'ebook/app.css' %}?v=ER1"><link rel="stylesheet" href="{% static 'ebook/design.css' %}?v=ER1"><style id="ebook-background-scroll">body:has(.backgroundManager .bgGrid) {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  overflow: hidden;
+}
+.backgroundManager {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+</style>
+</head><body><header><a class="brand" href="/ebook/">E·BOOK</a><strong>背景素材库</strong><a href="/ebook/console/">返回</a></header><main><h1>背景素材 · 风格与色系</h1><p>新增与替换都会建立独立图片版本。下架不删除已被电子书使用的背景。</p><div id="backgroundLibrary"></div><p id="bgNotice" role="status"></p></main><script src="{% static 'ebook/design-core.js' %}?v=ER1"></script><script src="{% static 'ebook/background-library.js' %}?studio=webview1"></script><script src="{% static 'ebook/background-manage.js' %}?v=ER1"></script></body></html>
