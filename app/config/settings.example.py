@@ -13,6 +13,7 @@ ALLOWED_HOSTS = os.environ.get(
     "DJANGO_ALLOWED_HOSTS", "ebook.joysundigitech.com"
 ).split(",")
 CSRF_TRUSTED_ORIGINS = [PUBLIC_ORIGIN]
+CSRF_COOKIE_NAME = "ebook_csrf"
 
 WX_APPID = os.environ.get("WX_APPID", "")
 WX_SECRET = os.environ.get("WX_SECRET", "")
