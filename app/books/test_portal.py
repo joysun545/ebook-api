@@ -42,7 +42,7 @@ class PortalTests(TestCase):
 
     def test_landing_studio_console_routing(self):
         r = self.client.get('/ebook/')
-        self.assertContains(r, '让表达')
+        self.assertContains(r, '让企业形象')
         self.assertNotContains(r, 'id="shelf"')
         self.assertEqual(self.client.get('/ebook/studio/').status_code, 302)
         self.client.force_login(self.user)
