@@ -69,6 +69,19 @@ class PortalTests(TestCase):
         self.assertEqual(browser.get('/ebook/api/me/').json()['id'], self.user.pk)
         self.assertEqual(self.post(browser, f'qr/{pk}/consume/').status_code, 409)
 
+    def test_existing_pldp_bridge_challenge_is_no_longer_redeemable(self):
+        browser = Client()
+        pk = self.start(browser)
+        from .models import LoginChallenge
+        LoginChallenge.objects.filter(pk=pk).update(state='bridge')
+        session = browser.session
+        session['ebook_pldp_challenge'] = {'id': pk, 'handle': 'legacy-handle'}
+        session.save()
+        with patch('books.pldp_bridge.call') as bridge:
+            self.assertEqual(browser.get(f'/ebook/api/qr/{pk}/status/').json()['state'], 'expired')
+            self.assertEqual(self.post(browser, f'qr/{pk}/consume/').status_code, 409)
+        bridge.assert_not_called()
+
     def test_qr_browser_binding(self):
         a, b = Client(), Client()
         pk = self.start(a)

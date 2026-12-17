@@ -98,7 +98,7 @@ with tempfile.TemporaryDirectory(prefix='ebook-sharing-check-') as folder:
     if installed:
         required = (
             ('books/views.py', 'ReadingEntry.objects.update_or_create'),
-            ('books/qr_login.py', 'pldp_bridge.account_for(openid)'),
+            ('books/qr_login.py', 'def consume(request,pk):'),
             ('config/urls.py', "name='ebook-creator-review'"),
         )
         if any(marker not in (stage / name).read_text() for name, marker in required):
