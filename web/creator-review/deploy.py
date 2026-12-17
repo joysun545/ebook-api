@@ -253,6 +253,7 @@ with tempfile.TemporaryDirectory(prefix='ebook-sharing-check-') as folder:
 
     for script, name, flags in (
         (bridge / 'landing_patch.py', 'landing.html', []),
+        (web / 'homepage/header/deploy.py', 'landing.html', ['--apply']),
         (web / 'studio/deploy.py', 'app.html', ['--apply']),
         (review / 'console_patch.py', 'console.html', ['--apply']),
     ):

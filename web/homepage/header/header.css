@@ -1,0 +1,92 @@
+body > header.joysun-portal-header .bar {
+  display: flex !important;
+  height: auto !important;
+  min-height: 0 !important;
+}
+body > header.joysun-portal-header .bar > .tabs[hidden] { display: none !important; }
+body > header.joysun-portal-header .brand { border-right: 0; }
+body.joysun-portal-home #home .orbit > a.joysun-orbit-entry {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  max-width: min(165px, 44vw);
+  padding: 8px 10px;
+  border-radius: 9px;
+  text-decoration: none;
+}
+body.joysun-portal-home #home .orbit .joysun-orbit-entry .letters {
+  display: grid;
+  place-items: center;
+  flex: 0 0 24px;
+  height: 24px;
+  margin: 0;
+  border-radius: 5px;
+  background: #197969;
+  color: white;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: normal;
+}
+body.joysun-portal-home #home .orbit .joysun-orbit-entry.e .letters { background: #3d5149; }
+body.joysun-portal-home #home .orbit .joysun-orbit-entry .label {
+  margin: 0;
+  letter-spacing: normal;
+  line-height: 1.2;
+}
+body.joysun-portal-home #home .orbit .joysun-orbit-entry b { font-size: 13px; color: var(--ink, #153a33); }
+body.joysun-portal-home #home .orbit .joysun-orbit-entry small { display: block; font-size: 10px; }
+body.joysun-portal-home #home .orbit .joysun-orbit-entry:focus-visible { outline: 2px solid #197969; outline-offset: 3px; }
+@media (max-width: 760px) {
+  body.joysun-portal-home #home .home-visual { display: grid; }
+  body.joysun-portal-home #home .orbit > a.joysun-orbit-entry { padding: 5px 6px; }
+}
+body > header.joysun-app-header[data-joysun-v06-enabled] {
+  display: flex !important;
+  flex-wrap: nowrap !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  min-height: 0 !important;
+  height: auto !important;
+  gap: 12px !important;
+}
+body > header.joysun-app-header[data-joysun-v06-enabled] > .joysun-identity-slot {
+  width: auto !important;
+  min-width: 0;
+}
+body > header.joysun-app-header[data-joysun-v06-enabled] > .joysun-app-actions {
+  display: flex !important;
+  justify-content: flex-end;
+  align-items: center;
+  flex-wrap: nowrap;
+  width: auto !important;
+}
+@media (max-width: 760px) {
+  html body > header.joysun-app-header[data-joysun-v06-enabled] {
+    display: grid !important;
+    grid-template-columns: minmax(0, 1fr) !important;
+    grid-template-rows: auto auto !important;
+    flex: 0 0 auto !important;
+    padding: 8px 12px !important;
+    gap: 5px !important;
+  }
+  html body > header.joysun-app-header[data-joysun-v06-enabled] > .joysun-identity-slot { grid-row: 1; }
+  html body > header.joysun-app-header[data-joysun-v06-enabled] > .joysun-app-actions {
+    grid-row: 2;
+    justify-content: flex-start;
+    gap: 4px !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    width: 100% !important;
+  }
+  html body > header.joysun-app-header[data-joysun-v06-enabled] > .joysun-app-actions > :is(a,button) {
+    flex: 1 1 0;
+    min-width: 0 !important;
+    width: auto !important;
+    min-height: 40px;
+    padding: 4px !important;
+    text-align: center;
+    white-space: normal !important;
+    font-size: clamp(10px, 3.1vw, 13px) !important;
+  }
+}

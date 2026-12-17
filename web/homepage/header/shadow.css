@@ -1,0 +1,26 @@
+:host .jsd-row {
+  display: flex !important;
+  align-items: center !important;
+  flex-wrap: nowrap !important;
+  gap: clamp(8px, 1.4vw, 22px) !important;
+  width: auto !important;
+  height: auto !important;
+  min-height: 0 !important;
+  padding: 0 !important;
+}
+:host .jsd-row > .brand { flex: 0 0 auto; }
+:host .jsd-row > .tabs {
+  display: flex !important;
+  width: auto !important;
+  overflow: visible !important;
+}
+:host .jsd-row > .tabs > .tab[hidden] { display: none !important; }
+@media (max-width: 760px) {
+  :host .jsd-row > .brand { gap: 7px !important; padding-right: 8px !important; margin: 0 !important; }
+  :host .jsd-row > .brand .mark { width: 44px !important; height: 44px !important; flex: 0 0 44px; }
+  :host .jsd-row > .brand strong { font-size: clamp(12px, 4vw, 20px) !important; }
+  :host .jsd-row > .brand .brand-text > span { font-size: 11px !important; }
+  :host .jsd-row > .tabs > .tab { padding: 3px !important; min-width: 0 !important; white-space: normal !important; }
+  :host .jsd-row .tab .label b { font-size: 12px !important; }
+  :host .jsd-row .tab .label small { white-space: normal !important; font-size: 9px !important; }
+}
