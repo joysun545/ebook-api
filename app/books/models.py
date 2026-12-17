@@ -210,3 +210,15 @@ class MiniappAdminBinding(models.Model):
     identity = models.OneToOneField(Profile, on_delete=models.CASCADE)
     administrator = models.ForeignKey(User, on_delete=models.CASCADE)
     bound_at = models.DateTimeField(auto_now_add=True)
+
+
+class WebsiteWechatIdentity(models.Model):
+    user = models.ForeignKey(User, on_delete=models.CASCADE)
+    appid = models.CharField(max_length=32)
+    openid = models.CharField(max_length=128)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=['appid', 'openid'], name='ebook_website_unique_openid'),
+            models.UniqueConstraint(fields=['appid', 'user'], name='ebook_website_unique_user'),
+        ]
