@@ -28,6 +28,12 @@
         <div class="bottomActions"><button class="primary" type="submit" id="saveProfile">保存个人资料</button><a id="formBack" href="{{ return_url }}">{{ return_label }}</a></div>
       </fieldset>
     </form>
+    {% if website_wechat_binding_available %}
+    <form method="post" action="{% url 'ebook-website-wechat-bind' %}">
+      {% csrf_token %}
+      <button type="submit">绑定网站微信</button>
+    </form>
+    {% endif %}
   </section>
 </main><footer>E·BOOK <span>你的表达，有名有姓。</span></footer>
 <script src="{% static 'ebook/profile.js' %}?v=040" defer></script></body></html>

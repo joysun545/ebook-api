@@ -29,6 +29,11 @@ def enabled():
     return all(credentials())
 
 
+def binding_available(user):
+    appid, secret = credentials()
+    return bool(appid and secret) and not WebsiteWechatIdentity.objects.filter(user=user, appid=appid).exists()
+
+
 def message(request, text, *, status=200, back='/ebook/?login=1'):
     response = render(request, 'website_wechat_result.html', {'message': text, 'back': back}, status=status)
     response['Referrer-Policy'] = 'no-referrer'
@@ -70,6 +75,8 @@ def start(request):
 def bind(request):
     if not request.user.is_authenticated or not request.user.is_active:
         return message(request, '请先用原方式登录要保留的 E·BOOK 账号。', status=403)
+    if enabled() and not binding_available(request.user):
+        return redirect(destination(request.user))
     return begin(request, bind_user=request.user.pk)
 
 
@@ -112,7 +119,8 @@ def callback(request):
         return complete_binding(request, appid, openid)
     identity = WebsiteWechatIdentity.objects.filter(appid=appid, openid=openid).select_related('user').first()
     if identity is None:
-        return message(request, '该微信尚未绑定 E·BOOK 账号。请先用原方式登录，再点「绑定网站微信」。', status=403)
+        return message(request, '该微信尚未绑定 E·BOOK 账号。请用 E·BOOK 小程序扫码登录原账号，再到个人中心绑定网站微信。',
+                       status=403, back='/ebook/?login=miniapp')
     if not identity.user.is_active:
         return message(request, '该 E·BOOK 账号已停用。', status=403)
     login(request, identity.user, backend='django.contrib.auth.backends.ModelBackend')

@@ -3021,7 +3021,7 @@ document.addEventListener('DOMContentLoaded', () => {
 </script>
 <!-- EBOOK STUDIO END -->
 </head><body>
-<header><a href="/ebook/" class="brand">E<span>·</span>BOOK</a><nav><button id="library">我的画册</button><button id="admin" hidden>管理工作台</button><a class="button" href="/ebook/backgrounds/">背景素材库</a><button id="accountCenter" hidden><img id="accountAvatar" alt="我的头像"><span id="identity"></span><span class="accountCenterHint">个人中心 ›</span></button>{% if not miniapp_workbench %}{% if website_wechat_enabled %}<form method="post" action="{% url 'ebook-website-wechat-bind' %}" style="margin:0">{% csrf_token %}<button type="submit">绑定网站微信</button></form>{% endif %}{% endif %}<button id="logout">退出</button></nav></header>
+<header><a href="/ebook/" class="brand">E<span>·</span>BOOK</a><nav><button id="library">我的画册</button><button id="admin" hidden>管理工作台</button><a class="button" href="/ebook/backgrounds/">背景素材库</a><button id="accountCenter" hidden><img id="accountAvatar" alt="我的头像"><span id="identity"></span><span class="accountCenterHint">个人中心 ›</span></button><button id="logout">退出</button></nav></header>
 <main id="shelf" class="studio-shelf">
   <div class="studio-heading">
     <div>

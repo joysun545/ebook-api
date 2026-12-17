@@ -153,19 +153,17 @@ def landing(request):
     return render(request,'landing.html',{'destination':destination, 'website_wechat_enabled':enabled()})
 @ensure_csrf_cookie
 def studio(request):
-    from .website_wechat import enabled
     embedded = miniapp_workbench(request)
     if not request.user.is_authenticated:
         return (miniapp_return(request, retry_entry=request.GET.get('miniapp') == '1')
                 if embedded else redirect('/ebook/?login=1'))
     if request.user.is_superuser:return redirect('/ebook/console/')
-    return render(request, 'app.html', {'miniapp_workbench': embedded, 'website_wechat_enabled': enabled()})
+    return render(request, 'app.html', {'miniapp_workbench': embedded})
 @ensure_csrf_cookie
 def console_page(request):
-    from .website_wechat import enabled
     if not request.user.is_authenticated:return redirect('/ebook/?login=1')
     if not request.user.is_superuser:return redirect('/ebook/studio/')
-    return render(request,'console.html', {'website_wechat_enabled': enabled()})
+    return render(request,'console.html')
 def login_page(request): return redirect('/ebook/?login=1')
 @api(('POST',))
 def signout(request): logout(request);return JsonResponse({'ok':True})

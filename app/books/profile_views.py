@@ -32,7 +32,10 @@ def delete_avatar(storage, name):
 def profile_page(request):
     if not request.user.is_authenticated:
         return redirect('/ebook/?login=1')
+    from .website_wechat import binding_available
+
     return private_response(render(request, 'profile.html', {
+        'website_wechat_binding_available': binding_available(request.user),
         'return_url': '/ebook/console/' if request.user.is_superuser else '/ebook/studio/',
         'return_label': '返回管理首页' if request.user.is_superuser else '返回我的书架',
     }))

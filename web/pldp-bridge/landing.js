@@ -11,7 +11,8 @@
   miniButton.className = 'enter';
   status.after(miniButton);
 
-  const next = new URLSearchParams(location.search).get('next');
+  const params = new URLSearchParams(location.search);
+  const next = params.get('next');
   const readingReturn = next && /^\/ebook\/read\/[a-f0-9-]{36}\/#page=\d+$/i.test(next) ? next : null;
   let current, timer, run = 0, polling = false;
   async function call(path, method = 'GET') {
@@ -92,12 +93,15 @@
       location.assign(readingReturn || document.body.dataset.destination);
       return;
     }
+    if (website && params.get('login') !== 'miniapp') {
+      location.assign(website.href);
+      return;
+    }
     if (!dialog.open) {
       loading.hidden = qr.hidden = retry.hidden = true;
       dialog.showModal();
     }
-    if (website) website.focus();
-    else miniButton.focus();
+    miniButton.focus();
   }
   document.querySelectorAll('.login-trigger').forEach(button => button.addEventListener('click', open));
   document.getElementById('closeLogin').addEventListener('click', () => dialog.close());
@@ -108,5 +112,5 @@
   document.addEventListener('visibilitychange', () => { if (!document.hidden) void poll(); });
   window.addEventListener('pageshow', poll);
   window.addEventListener('focus', poll);
-  if (new URLSearchParams(location.search).get('login') === '1') open();
+  if (['1', 'miniapp'].includes(params.get('login'))) open();
 })();
