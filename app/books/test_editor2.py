@@ -18,6 +18,7 @@ from . import media_codec
 from .domain import usage
 from .views import snapshot, book_dict
 from .backgrounds import url
+from ._review_test import approve_creator, reviewed_publish
 
 
 def picture(mode='RGBA'):
@@ -31,7 +32,8 @@ class Editor2Tests(TestCase):
         self.u=User.objects.create_user('er1-user',password='test-password-only')
         self.v=User.objects.create_user('er1-other',password='test-password-only')
         self.admin=User.objects.create_superuser('er1-admin',password='test-password-only')
-        Profile.objects.create(user=self.u,trial_started=timezone.now())
+        Profile.objects.create(user=self.u, trial_started=timezone.now())
+        approve_creator(self.u)
         self.c=Client();self.c.force_login(self.u)
         self.b=Book.objects.create(owner=self.u,title='Book',settings={'ratio':'3:4','theme':'ivory','effect':'slide'})
     def req(self,path,body=None,method='post',client=None):
@@ -260,7 +262,7 @@ class Editor2Tests(TestCase):
         saved = self.put({'background': self.recipe(a, 'gradient')})
         self.assertEqual(saved.status_code, 200, saved.content)
         self.b.refresh_from_db()
-        published = self.req(f'books/{self.b.pk}/publish/', {'revision': self.b.revision})
+        published = reviewed_publish(self.c, self.b.pk, self.b.revision)
         self.assertEqual(published.status_code, 200, published.content)
         self.b.refresh_from_db()
         old_file = self.local(url(a, share=self.b.share_key))
@@ -277,7 +279,7 @@ class Editor2Tests(TestCase):
         finally:
             image.close()
         self.b.refresh_from_db()
-        updated = self.req(f'books/{self.b.pk}/publish/', {'revision': self.b.revision})
+        updated = reviewed_publish(self.c, self.b.pk, self.b.revision)
         self.assertEqual(updated.status_code, 200, updated.content)
         for path in (f'read/{self.b.share_key}/', f'native/read/{self.b.share_key}/'):
             shared = Client().get('/ebook/api/' + path)
@@ -307,7 +309,7 @@ class Editor2Tests(TestCase):
         saved = self.put({'background': self.recipe(a)})
         self.assertEqual(saved.status_code, 200, saved.content)
         self.b.refresh_from_db()
-        published = self.req(f'books/{self.b.pk}/publish/', {'revision': self.b.revision})
+        published = reviewed_publish(self.c, self.b.pk, self.b.revision)
         self.assertEqual(published.status_code, 200, published.content)
         self.b.refresh_from_db()
         old_file = self.local(url(a, share=self.b.share_key))
@@ -319,7 +321,7 @@ class Editor2Tests(TestCase):
         finally:
             image.close()
         self.b.refresh_from_db()
-        published = self.req(f'books/{self.b.pk}/publish/', {'revision': self.b.revision})
+        published = reviewed_publish(self.c, self.b.pk, self.b.revision)
         self.assertEqual(published.status_code, 200, published.content)
         for path in (f'read/{self.b.share_key}/', f'native/read/{self.b.share_key}/'):
             shared = Client().get('/ebook/api/' + path)

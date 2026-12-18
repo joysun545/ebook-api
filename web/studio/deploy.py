@@ -34,32 +34,30 @@ patched = patched.replace("</head>", "<!-- EBOOK SHARE META BEGIN -->\n" + metad
                           + "<!-- EBOOK SHARE META END -->\n</head>", 1)
 button = '<button type="button" id="readerFullscreen" aria-pressed="false">全屏阅读</button>'
 share_button = '<button type="button" id="readerShare" hidden>分享</button>'
-share_sign_in = (
-    '<dialog id="readerShareSignIn" aria-labelledby="readerShareSignInTitle">'
-    '<h2 id="readerShareSignInTitle">请先使用微信登录，再分享这本画册</h2>'
-    '<a class="button primary" href="/ebook/?login=1">微信登录</a>'
-    '<form method="dialog"><button>关闭</button></form></dialog>'
-)
+guarded_button = '{% if can_share %}' + share_button + '{% endif %}'
 patched = re.sub(r'<dialog id="readerShareSignIn"[^>]*>.*?</dialog>', "", patched, flags=re.S)
-patched = patched.replace(share_button, "")
+patched = patched.replace(guarded_button, "").replace(share_button, "")
 patched = patched.replace(button, "")
 next_page = '<button id="next">下一页 →</button>'
 if patched.count(next_page) != 1 or 'id="readerFullscreen"' in patched:
     parser.error("未找到唯一的阅读器翻页工具栏。")
-patched = patched.replace(next_page, next_page + share_button + button, 1)
+patched = patched.replace(next_page, next_page + guarded_button + button, 1)
 share_dialog = '<dialog id="shareDialog">'
+patched = re.sub(r'{% if can_share %}(<dialog id="shareDialog">.*?</dialog>){% endif %}',
+                 r'\1', patched, flags=re.S)
 share_channels = (directory / 'share-channels.html').read_text(encoding='utf-8').strip()
 patched = re.sub(r'<div id="webShareChannels".*?</div></div></div>', '', patched, flags=re.S)
 patched = patched.replace('<button id="closeShare">关闭</button>', share_channels + '<button id="closeShare">关闭</button>', 1)
 
 if patched.count(share_dialog) != 1 or 'id="readerShare"' in source.replace(share_button, ""):
     parser.error("未找到唯一的分享弹窗或阅读工具栏已有其他分享按钮。")
-patched = patched.replace(share_dialog, share_sign_in + share_dialog, 1)
+share_marker = '{% if can_share %}<meta name="ebook-reader-share" content="1">{% endif %}'
+patched = patched.replace(share_marker, "")
 miniapp_marker = '{% if miniapp_workbench %}<meta name="ebook-miniapp-workbench" content="1">{% endif %}'
 patched = patched.replace(miniapp_marker, "")
 miniapp_sdk = '{% if miniapp_workbench %}<script src="https://res.wx.qq.com/open/js/jweixin-1.6.0.js" async></script>{% endif %}'
 patched = patched.replace(miniapp_sdk, "")
-patched = patched.replace("</head>", miniapp_marker + miniapp_sdk + "</head>", 1)
+patched = patched.replace("</head>", share_marker + miniapp_marker + miniapp_sdk + "</head>", 1)
 patched = re.sub(
     r"<!-- EBOOK STUDIO BEGIN -->.*?<!-- EBOOK STUDIO END -->\s*",
     "",
@@ -79,20 +77,36 @@ if count != 1:
 background_asset = re.compile(r"""(ebook/background-library\.js(?:['"]\s*%\})?)(\?[^"']*)?(?=["'])""")
 patched = background_asset.sub(version_app, patched)
 
+patched = patched.replace("ebook/app.js' %}?v=share1", "ebook/app.js' %}?v=review1")
+patched = patched.replace("ebook/book-binding-editor.js' %}?v=BF1", "ebook/book-binding-editor.js' %}?v=review1")
+patched = patched.replace('id="publish">发布 / 更新</button>', 'id="publish">提交审核</button>')
+patched = patched.replace('确认规则并发布', '确认规则并提交审核')
+patched = patched.replace('访客无需登录。试用或权限到期后，分享链接同步冻结。',
+                          '访客无需登录即可阅读，登录后才能转发。创作权限到期后，分享链接暂停访问。')
+patched = patched.replace('<a class="button" href="/ebook/backgrounds/">背景素材库</a>',
+                          '<a class="button" id="materialLibrary" href="/ebook/backgrounds/" hidden>背景素材库</a>')
+notice = '<div id="reviewNotice" role="status" hidden></div>'
+patched = patched.replace(notice, '')
+identity = (directory / "publication-review.html").read_text(encoding="utf-8").strip()
+patched = re.sub(r'<dialog id="reviewIdentity".*?</dialog>', '', patched, flags=re.S)
+patched = re.sub(r'<dialog id="shareDialog">.*?</dialog>',
+                 lambda item: identity + '{% if can_share %}' + item[0] + '{% endif %}',
+                 patched, count=1, flags=re.S)
+
 settings_button = '<button type="button" id="mobileEditorSettings" hidden>整书设置</button>'
 settings_dialog = '<dialog id="mobileEditorPanel"><button type="button" id="mobileEditorClose">返回画布</button></dialog>'
 patched = patched.replace(settings_button, "").replace(settings_dialog, "")
 editor_workspace = '</div><div class="workspace">'
 if patched.count(editor_workspace) != 1:
     parser.error("未找到唯一的编辑器工作区。")
-patched = patched.replace(editor_workspace, settings_button + editor_workspace, 1)
+patched = patched.replace(editor_workspace, notice + settings_button + editor_workspace, 1)
 patched = re.sub(r'(<main id="editor"[^>]*>.*?)(</main>)',
                  lambda match: match[1] + settings_dialog + match[2], patched, count=1, flags=re.S)
 
 css = (directory / "studio.css").read_text(encoding="utf-8")
 script = "\n".join(
     (directory / file).read_text(encoding="utf-8")
-    for file in ("browser-dialogs.js", "studio.js", "reader-fullscreen.js",
+    for file in ("browser-dialogs.js", "studio.js", "publication-review.js", "reader-fullscreen.js",
                  "wechat-share.js", "share-poster.js", "reader-share.js")
 )
 qr = (directory.parent / "miniapp/qrcode.js").read_text(encoding="utf-8")

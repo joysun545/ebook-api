@@ -20,7 +20,7 @@ class Tier(models.Model):
 
 class Profile(models.Model):
     user = models.OneToOneField(User, on_delete=models.CASCADE)
-    can_create_books = models.BooleanField(default=True)
+    can_create_books = models.BooleanField(default=False)
     openid = models.CharField(max_length=128, unique=True, null=True, blank=True)
     source = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='invited_profiles')
     trial_started = models.DateTimeField(null=True, blank=True)
@@ -224,3 +224,53 @@ class WebsiteWechatIdentity(models.Model):
             models.UniqueConstraint(fields=['appid', 'openid'], name='ebook_website_unique_openid'),
             models.UniqueConstraint(fields=['appid', 'user'], name='ebook_website_unique_user'),
         ]
+
+
+class ReviewIdentity(models.Model):
+    """Short-lived, server-verified JSEBook session, never a login grant."""
+    mini_key = models.CharField(max_length=64, primary_key=True)
+    union_key = models.CharField(max_length=64, blank=True, db_index=True)
+    encrypted = models.BinaryField()
+    expires_at = models.DateTimeField(db_index=True)
+
+
+class PublicationReview(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    book = models.ForeignKey(Book, related_name='reviews', on_delete=models.CASCADE)
+    revision = models.PositiveIntegerField()
+    status = models.CharField(max_length=16, default='pending')
+    reason = models.CharField(max_length=50, blank=True)
+    actor = models.CharField(max_length=64)
+    snapshot = models.JSONField(null=True)
+    image_count = models.PositiveIntegerField()
+    text_cursor = models.PositiveIntegerField(default=0)
+    text_checked = models.BooleanField(default=False)
+    review_held = models.BooleanField(default=False)
+    submitted_at = models.DateTimeField(auto_now_add=True)
+    next_run = models.DateTimeField()
+    deadline = models.DateTimeField()
+    finished_at = models.DateTimeField(null=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=['book', 'revision'], name='ebook_review_version'),
+        ]
+        indexes = [models.Index(fields=['status', 'next_run'], name='ebook_review_queue')]
+
+
+class ReviewImage(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    review = models.ForeignKey(PublicationReview, related_name='images', on_delete=models.CASCADE)
+    kind = models.CharField(max_length=16)
+    asset = models.UUIDField()
+    trace_id = models.CharField(max_length=128, unique=True, null=True)
+    status = models.CharField(max_length=16, default='queued')
+
+    class Meta:
+        indexes = [models.Index(fields=['review', 'status'], name='ebook_image_queue')]
+
+
+class HeldPublication(models.Model):
+    """Previous public version, sealed off from readers until approved."""
+    book = models.OneToOneField(Book, related_name='held', primary_key=True, on_delete=models.CASCADE)
+    snapshot = models.JSONField()

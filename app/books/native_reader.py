@@ -84,7 +84,12 @@ def manifest(book, source, mode, user=None):
             row['thumb_url'] = row['image_url'] + '&thumb=1'
         rows.append(row)
     from .backgrounds import resolve
+    from .moderation import public_fields
+    fields = public_fields(book)
+    if mode == 'owner':
+        fields.update({key: source[key] for key in ('held_publication', 'review_status', 'review_message')})
     return {
+        **fields,
         'editor_build':'ER1-20260919','background_render':resolve(book,source,mode,user),
         'native_reader': BUILD, 'id': str(book.pk), 'mode': mode,
         'title': source.get('title', ''), 'settings': source.get('settings', {}),

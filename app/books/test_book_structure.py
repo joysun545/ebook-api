@@ -10,6 +10,7 @@ from . import book_structure as F,design_rules as D
 from .models import Book,Page,Asset,Profile
 from .domain import usage
 from .views import book_dict,snapshot
+from ._review_test import approve_creator, reviewed_publish
 
 class BindingRulesTests(SimpleTestCase):
     def test_default(self):self.assertEqual(F.binding({}),{'version':1,'blank_front':False,'blank_back':False})
@@ -42,7 +43,9 @@ class BookStructureTests(TestCase):
     def setUp(self):
         t=tempfile.TemporaryDirectory();self.addCleanup(t.cleanup);o=override_settings(MEDIA_ROOT=t.name);o.enable();self.addCleanup(o.disable)
         self.u=User.objects.create_user('bf-owner',password='test-only');self.v=User.objects.create_user('bf-other',password='test-only');self.admin=User.objects.create_superuser('bf-admin',password='test-only')
-        Profile.objects.create(user=self.u,trial_started=timezone.now());self.c=Client();self.c.force_login(self.u)
+        Profile.objects.create(user=self.u, trial_started=timezone.now())
+        approve_creator(self.u)
+        self.c=Client();self.c.force_login(self.u)
         self.b=Book.objects.create(owner=self.u,title='Book BF1',settings=D.settings({}))
         for i in range(5):
             out=io.BytesIO();Image.new('RGB',(32,48),'white' if i==2 else 'blue').save(out,'WEBP')
@@ -54,7 +57,8 @@ class BookStructureTests(TestCase):
         self.b.refresh_from_db();d=book_dict(self.b);d['settings']['binding']={'version':1,'blank_front':front,'blank_back':back}
         r=self.request('put',f'books/{self.b.pk}/',d);self.assertEqual(r.status_code,200,r.content);self.b.refresh_from_db();return r.json()
     def publish(self,confirmed=True):
-        self.b.refresh_from_db();return self.request('post',f'books/{self.b.pk}/publish/',{'revision':self.b.revision,'formation_confirmed':confirmed})
+        self.b.refresh_from_db()
+        return reviewed_publish(self.c, self.b.pk, self.b.revision, formation_confirmed=confirmed)
     def test_book_feature_marker(self):self.assertEqual(self.c.get(f'/ebook/api/books/{self.b.pk}/').json()['structure_build'],F.BUILD)
     def test_health_keeps_er1_and_adds_structure(self):
         d=Client().get('/ebook/api/health/').json();self.assertEqual(d['editor_build'],D.BUILD);self.assertEqual(d['structure_build'],F.BUILD)

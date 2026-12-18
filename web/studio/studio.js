@@ -56,12 +56,6 @@ document.addEventListener('DOMContentLoaded', () => {
 document.addEventListener('DOMContentLoaded', () => {
   if (document.querySelector('meta[name="ebook-miniapp-workbench"]')) return;
   document.documentElement.classList.add('ebook-standard-web');
-  const create = document.getElementById('create');
-  const apply = document.getElementById('creatorApply');
-  const syncApply = () => { apply.hidden = !create.hidden; };
-  new MutationObserver(syncApply).observe(create, {attributes: true, attributeFilter: ['hidden']});
-  syncApply();
-
   const open = document.getElementById('mobileEditorSettings');
   const panel = document.getElementById('mobileEditorPanel');
   const properties = document.querySelector('#editor .properties');

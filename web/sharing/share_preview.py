@@ -7,7 +7,7 @@ from django.views.decorators.http import require_safe
 from PIL import Image, ImageOps
 
 from .models import Asset
-from .views import RuleError, published_book
+from .views import RuleError, published_book, api
 from .wechat_share import reader_url
 
 SIZE = 600
@@ -33,7 +33,7 @@ def reader(request, key):
         return no_store(render(request, 'app.html'))
 
     preview = metadata(request, book, key)
-    return no_store(render(request, 'app.html', {'share_preview': preview}))
+    return no_store(render(request, 'app.html', {'share_preview': preview, 'can_share': request.user.is_authenticated}))
 
 
 def metadata(request, book, key):
@@ -47,7 +47,7 @@ def metadata(request, book, key):
                 image=f'{url}cover/{asset}.jpg' if asset else '')
 
 
-@require_safe
+@api()
 def card(request, key):
     try:
         return no_store(JsonResponse(metadata(request, published_book(key), key)))

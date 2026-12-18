@@ -3,7 +3,7 @@ import hashlib
 from urllib.parse import urlencode, urlsplit
 from django.conf import settings
 from django.core import signing
-from .domain import profile, capacity, usage, available
+from .domain import profile, capacity, usage, available, can_create
 
 IDENTITY_NOTICE_VERSION = '2026-09-18-v1'
 DETAILS_NOTICE_VERSION = '2026-09-18-profile-v2'
@@ -42,7 +42,7 @@ def details_dict(user, p=None, viewer=None):
         'nickname': display_name(user, p), 'avatar_url': avatar_url(user, p, viewer),
         'has_avatar': bool(p.avatar.name or p.avatar_url),
         'real_name': p.real_name, 'company_name': p.company_name, 'phone': p.phone,
-        'phone_verified': False, 'wechat_bound': bool(p.openid),
+        'phone_verified': False, 'wechat_bound': bool(p.openid) or user.websitewechatidentity_set.exists(),
         'confirmed': bool(p.profile_confirmed_at), 'notice_version': IDENTITY_NOTICE_VERSION,
         'details_confirmed': bool(p.details_confirmed_at and p.details_notice_version == DETAILS_NOTICE_VERSION),
         'details_notice_version': DETAILS_NOTICE_VERSION,
@@ -54,10 +54,11 @@ def details_dict(user, p=None, viewer=None):
 def account_payload(user):
     p = profile(user)
     detail = details_dict(user, p)
+    approved = can_create(user)
     result = {'id': user.pk, 'name': detail['nickname'], 'nickname': detail['nickname'],
               'avatar_url': detail['avatar_url'],
-              'role': 'super_admin' if user.is_superuser else 'creator' if p.can_create_books else 'reader',
-              'can_create_books': p.can_create_books and not user.is_superuser,
+              'role': 'super_admin' if user.is_superuser else 'creator' if approved else 'reader',
+              'can_create_books': approved,
               'super_admin': user.is_superuser, 'admin': user.is_superuser, 'profile': detail}
     if user.is_superuser:
         result.update(capacity=None, usage=None, usable=True)

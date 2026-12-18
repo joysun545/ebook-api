@@ -109,6 +109,11 @@ body:has(> #shelf.studio-shelf:not([hidden])) > header { min-width: 0; }
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 4px;
 }
+#shelf.studio-shelf .card .actions [data-held] {
+  grid-column: 1 / -1;
+  color: #234e3d;
+  background-color: #edf5ee;
+}
 #shelf.studio-shelf .card .actions button { min-width: 0; min-height: 36px; margin: 0; padding: 0 2px; }
 #shelf.studio-shelf .cards > .empty { align-self: center; padding: 12px; }
 @media (max-width: 600px) {
@@ -245,8 +250,6 @@ html.ebook-fullscreen-scene #reader::backdrop {
   background-repeat: no-repeat;
 }
 
-#readerShareSignIn h2 { font-size: 1.1rem; }
-#readerShareSignIn form { display: inline-block; margin-inline-start: 8px; }
 
 /* Standard mobile and desktop browser controls. */
 .ebook-standard-web header #library,
@@ -279,6 +282,7 @@ html.ebook-fullscreen-scene #reader::backdrop {
 .ebook-standard-web #editor:not([hidden]) {
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
+  margin: 0;
   min-height: 0;
   width: 100%;
 }
@@ -355,3 +359,19 @@ html.ebook-fullscreen-scene #reader::backdrop {
 }
 #wxShareDiagnostics button { padding:8px 12px; min-height:38px; }
 #wxShareDiagnostics p { margin:10px 0; line-height:1.5; }
+
+#reviewNotice {
+  order: 1;
+  flex: 1 0 100%;
+  padding: 4px 0;
+  font-size: 14px;
+  line-height: 1.5;
+  color: #24533f;
+}
+#reviewNotice:is([data-status="rejected"], [data-status="error"]) { color: #962e1b; }
+#reviewIdentity { width: min(430px, 92vw); max-height: 90dvh; overflow: auto; }
+#reviewIdentity h2 { margin: 0; font-size: 22px; }
+#reviewIdentity p { font-size: 15px; line-height: 1.6; }
+#reviewIdentityState { color: #24533f; font-weight: 600; }
+#reviewCode { display: block; margin: 12px auto; }
+#reviewIdentity form { display: flex; justify-content: flex-end; gap: 8px; }

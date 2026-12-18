@@ -1,9 +1,31 @@
-document.addEventListener('DOMContentLoaded', () => {
+// Guests can read the public snapshot, but the page must never register
+// WeChat share callbacks, even with a saved intent or a probe in the URL.
+function hideGuestShareMenu() {
+  function hide() {
+    try { window.wx?.hideOptionMenu?.(); } catch {}
+    try {
+      const bridge = window.WeixinJSBridge;
+      if (bridge?.call) bridge.call('hideOptionMenu');
+      else bridge?.invoke?.('hideOptionMenu', {}, () => {});
+    } catch {}
+  }
+  document.addEventListener('WeixinJSBridgeReady', hide);
+  document.addEventListener('visibilitychange', hide);
+  window.addEventListener('pageshow', hide);
+  hide();
+}
+
+function setupReaderShare() {
   const publicKey = location.pathname.match(/^\/ebook\/read\/([0-9a-f-]{36})\/$/i)?.[1];
+  if (publicKey && (shareKey !== publicKey || readData?.can_share !== true)) {
+    hideGuestShareMenu();
+    return;
+  }
   const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
   const button = document.getElementById('readerShare');
   const reader = document.getElementById('reader');
   const dialog = document.getElementById('shareDialog');
+  if (!button || !dialog) return;
   const input = document.getElementById('shareUrl');
   const channels = document.getElementById('webShareChannels');
   const apps = document.getElementById('shareToApps');
@@ -14,7 +36,10 @@ document.addEventListener('DOMContentLoaded', () => {
   function currentShareKey() {
     // The published snapshot omits the key; openReader receives it separately
     // even when reading starts from the shelf without changing the browser URL.
-    const key = publicKey || (!embedded && (shareKey || readData?.share));
+    if (embedded) return '';
+    const key = shareKey
+      ? (readData?.can_share === true && shareKey)
+      : (me && publicationReview.shareable(readData) && readData.share);
     return uuid.test(key || '') ? key : '';
   }
 
@@ -271,4 +296,14 @@ document.addEventListener('DOMContentLoaded', () => {
     input.value = location.origin + location.pathname;
     dialog.showModal();
   }
-}, {once:true});
+}
+
+if (location.pathname.startsWith('/ebook/read/')) {
+  if (document.querySelector('meta[name="ebook-reader-share"][content="1"]')) {
+    document.addEventListener('ebook:public-reader-ready', setupReaderShare, {once:true});
+  } else {
+    hideGuestShareMenu();
+  }
+} else {
+  document.addEventListener('DOMContentLoaded', setupReaderShare, {once:true});
+}

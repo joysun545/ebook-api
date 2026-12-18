@@ -1,6 +1,6 @@
 from tempfile import TemporaryDirectory
 from pathlib import Path
-from . import page_import
+from . import page_import, moderation, wechat_security
 import hashlib, io, json, secrets, uuid, warnings
 from datetime import timedelta
 from copy import deepcopy
@@ -74,13 +74,17 @@ def user_only(request):
     if request.user.is_superuser: raise RuleError('超级管理员不进入个人电子书空间',403)
 
 PROFILE_NOTICE_VERSION='2026-09-18-v1'
-def owned(request,pk):
+def owned(request,pk, *, lock=False):
     try:pk=uuid.UUID(str(pk))
     except (ValueError,TypeError):raise RuleError('电子书标识无效')
-    return get_object_or_404(Book,pk=pk,owner=request.user)
+    return get_object_or_404(Book.objects.select_for_update() if lock else Book,pk=pk,owner=request.user)
 def revision(book,d):
     if d.get('revision')!=book.revision: raise RuleError('另一端已修改此书，请刷新后再编辑，以免覆盖内容',409)
-def touch(book): book.revision+=1;book.save()
+def touch(book):
+    book.revision += 1
+    book.save(update_fields=['revision', 'title', 'settings', 'updated_at'])
+    moderation.cancel(book)
+
 def page_dict(p):
     return dict(id=str(p.id),asset=str(p.asset_id),title=p.title,spread=p.spread,fit=p.fit,focal_x=p.focal_x,focal_y=p.focal_y)
 def snapshot(b):
@@ -102,6 +106,7 @@ def book_dict(b):
     s=snapshot(b);s.update(id=str(b.id),revision=b.revision,published=bool(b.published),share=str(b.share_key) if b.published else None,updated_at=b.updated_at.isoformat())
     from .backgrounds import resolve
     s['background_render']=resolve(b,s)
+    s.update(moderation.owner_fields(b))
     s['editor_build']=design_rules.BUILD
     s['structure_build']=book_structure.BUILD
     return s
@@ -168,7 +173,7 @@ def studio(request):
         return (miniapp_return(request, retry_entry=request.GET.get('miniapp') == '1')
                 if embedded else redirect('/ebook/?login=1'))
     if request.user.is_superuser:return redirect('/ebook/console/')
-    return render(request, 'app.html', {'miniapp_workbench': embedded})
+    return render(request, 'app.html', {'miniapp_workbench': embedded, 'can_share': True})
 @ensure_csrf_cookie
 def console_page(request):
     if not request.user.is_authenticated:return redirect('/ebook/?login=1')
@@ -213,11 +218,16 @@ def wechat_login(request):
             if type(errcode) is int and errcode == 45011:
                 raise RuleError('微信登录请求过于频繁，请稍后再试', 429)
             raise RuleError('微信暂未返回可用的登录身份，请稍后再试', 502)
+        raw_openid = openid
+        from .phone_login import APP
         if dedicated:
             openid = 'miniapp:' + hashlib.sha256(f'{appid}:{openid}'.encode()).hexdigest()
         if 'phone_ticket' in d:
             from .phone_login import approve
-            return approve(appid,openid,result.get('unionid'),d['phone_ticket'],d.get('action'))
+            response = approve(appid,openid,result.get('unionid'),d['phone_ticket'],d.get('action'))
+            if appid == APP and d.get('action') == 'approve':
+                moderation.remember(raw_openid, result.get('unionid'))
+            return response
         with transaction.atomic():
             p=Profile.objects.filter(openid=openid).select_related('user').first()
             if not p:
@@ -234,6 +244,8 @@ def wechat_login(request):
                     user = binding.administrator
                     if not user.is_active or not user.is_superuser:
                         raise RuleError('绑定的超级管理员权限已停用', 403)
+        if appid == APP and not user.is_superuser:
+            moderation.remember(raw_openid, result.get('unionid'))
         tok=signing.dumps({'uid':user.pk,'stamp':user.get_session_auth_hash()},salt='ebook-api')
         return JsonResponse({'token':tok})
     except RuleError as e:return JsonResponse({'error':e.message},status=e.status)
@@ -270,7 +282,7 @@ def profile_consent(request):
 def bridge_create(request):
     d=data(request);target='/ebook/console/' if request.user.is_superuser else '/ebook/studio/'
     if d.get('book'):
-        user_only(request);b=owned(request,d['book']);target='/ebook/studio/?edit='+str(b.id)
+        user_only(request);b=owned(request,d['book']);editable(request.user);target='/ebook/studio/?edit='+str(b.id)
     if d.get('client') == 'miniapp' and request.headers.get('Authorization', '').startswith('Bearer '):
         miniapp_sections = {'backgrounds': '/ebook/backgrounds/', 'profile': '/ebook/profile/'}
         if not d.get('book') and isinstance(d.get('section'), str):
@@ -347,7 +359,7 @@ def books(request):
                 'id': str(book.pk), 'owned': False, 'title': published['title'],
                 'pages': [{'spread': page['spread']} for page in pages],
                 'published': True, 'share': str(entry.share_key), 'cover': cover,
-                'updated_at': entry.last_read_at.isoformat(),
+                'updated_at': entry.last_read_at.isoformat(), **moderation.public_fields(book),
             })
         result.sort(key=lambda row: row['updated_at'], reverse=True)
         return private_response(JsonResponse({'books':result}))
@@ -364,7 +376,7 @@ def book_detail(request,pk):
     user_only(request)
     if request.method=='GET':return JsonResponse(book_dict(owned(request,pk)))
     with transaction.atomic():
-        b=owned(request,pk);d=data(request);revision(b,d)
+        b=owned(request,pk,lock=True);d=data(request);revision(b,d)
         if request.method=='DELETE':
             # Frozen accounts may delete to reduce quota, but trial is never reset.
             b.delete();return JsonResponse({'ok':True})
@@ -440,23 +452,76 @@ def upload(request,pk):
 def delete_page(request,pk,page_id):
     user_only(request)
     with transaction.atomic():
-        editable(request.user);b=owned(request,pk);revision(b,data(request))
+        editable(request.user);b=owned(request,pk,lock=True);revision(b,data(request))
         get_object_or_404(Page,pk=page_id,book=b).delete();touch(b)
     return JsonResponse(book_dict(b))
+
+
+@api()
+def review_identity(request):
+    user_only(request)
+    editable(request.user)
+    ready = bool(moderation.identity_for(request.user))
+    image = ''
+    hint = '' if ready else moderation.binding_hint(request.user)
+    if not hint and not ready and request.GET.get('status') != '1':
+        limit(request, 'security-identity', 30)
+        try:
+            image = wechat_security.mini_code()
+        except wechat_security.SecurityError:
+            pass  # Manually opening JSEBook with the same WeChat account also works.
+    return private_response(JsonResponse({'ready': ready, 'image': image, 'binding_hint': hint}))
+
+
 @api(('POST','DELETE'))
 def publish(request,pk):
+    from .models import HeldPublication
     user_only(request)
+    d = data(request)
+    if request.method == 'POST':
+        initial = owned(request, pk)
+        revision(initial, d)
+        editable(request.user)
+        if 'wx_code' in d:
+            limit(request, 'publication-code', 60)
+            moderation.verify_code(request.user, d['wx_code'])
     with transaction.atomic():
-        b=owned(request,pk);d=data(request);revision(b,d)
-        if request.method=='DELETE': b.published=None;b.share_key=uuid.uuid4()
+        b = owned(request, pk, lock=True)
+        revision(b, d)
+        if request.method == 'DELETE':
+            b.published = None
+            b.share_key = uuid.uuid4()
+            b.save(update_fields=['published', 'share_key'])
+            HeldPublication.objects.filter(book=b).delete()
+            touch(b)
         else:
-            editable(request.user);check_quota(request.user)
-            if not b.pages.exists():raise RuleError('请先上传至少一张图片')
-            try: book_structure.validate_publish(b.settings,b.pages.count(),d.get('formation_confirmed'))
-            except ValueError as exc: raise RuleError(str(exc))
-            b.published=snapshot(b)
-        touch(b)
+            editable(request.user)
+            check_quota(request.user)
+            if b.reviews.filter(revision=b.revision, status='pending').exists():
+                return JsonResponse(book_dict(b))
+            held = d.get('review_held') is True
+            if held:
+                version = HeldPublication.objects.filter(book=b).first()
+                if not version:
+                    raise RuleError('没有需要补审的原发布版。', 409)
+                payload = version.snapshot
+            else:
+                if not b.pages.exists():
+                    raise RuleError('请先上传至少一张图片')
+                try:
+                    book_structure.validate_publish(b.settings, b.pages.count(), d.get('formation_confirmed'))
+                except ValueError as exc:
+                    raise RuleError(str(exc))
+                payload = snapshot(b)
+            raw = moderation.identity_for(request.user)
+            if not raw:
+                return JsonResponse({'error': '请用同一微信进入 JSEBook 小程序，登录后重新提交。',
+                                     'code': 'wechat_review_login'}, status=409)
+            touch(b)
+            moderation.enqueue(b, payload, raw, held)
     return JsonResponse(book_dict(b))
+
+
 def published_book(key):
     book = Book.objects.filter(share_key=key, published__isnull=False).select_related('owner').first()
     if book is None:
@@ -473,7 +538,7 @@ def read_book(request,key):
             reader=request.user, book=book, defaults={'share_key': key},
         )
     from .backgrounds import resolve
-    out = dict(book.published)
+    out = dict(book.published, can_share=request.user.is_authenticated)
     out['background_render'] = resolve(book, book.published, 'shared')
     response = JsonResponse(out)
     response['Cache-Control'] = 'private, no-store'

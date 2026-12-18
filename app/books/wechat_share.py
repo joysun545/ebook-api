@@ -11,6 +11,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET
 
 from .website_wechat import WEBSITE_ORIGIN, service_credentials
+from .views import api, published_book
 
 API = 'https://api.weixin.qq.com/cgi-bin/'
 
@@ -47,12 +48,14 @@ def ticket(appid, secret):
 
 @never_cache
 @require_GET
+@api()
 def signature(request, key):
     url = request.GET.get('url', '')
     expected = reader_url(key)
     if (len(url) > 4096 or '#' in url or url.partition('?')[0] != expected
             or not expected.startswith('https://') or urlsplit(expected).netloc != request.get_host()):
         return JsonResponse({'error': 'invalid URL'}, status=400)
+    published_book(key)
     appid, secret = service_credentials()
     if not appid or not secret:
         return JsonResponse({'error': 'configuration'}, status=503)

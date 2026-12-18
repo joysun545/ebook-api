@@ -9,8 +9,11 @@ from books import qr_login as qr, console as c
 from books import creator_review as cr
 from books import miniapp_login as miniapp_pc
 from books import miniapp_login as miniapp_admin
-from books import wechat_share
+from books import wechat_share, wechat_security, moderation
 urlpatterns=[
+ path('ebook/security/callback/', wechat_security.callback),
+ path('ebook/security/media/<str:token>.jpg', moderation.media),
+ path('ebook/api/security/identity/', v.review_identity),
  path('ebook/phone/start/', phone_login.start),
  path('ebook/phone/<str:pk>/status/', phone_login.status),
  path('ebook/phone/<str:pk>/consume/', phone_login.consume),

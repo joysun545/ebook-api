@@ -8,7 +8,7 @@ from django.contrib.auth import login
 from django.http import JsonResponse
 from django.utils import timezone
 
-from .domain import RuleError
+from .domain import RuleError, can_apply, can_create
 from .models import LoginChallenge
 from .qr_login import destination
 from .views import api, data, limit
@@ -131,7 +131,7 @@ def applications(request):
 
 def require_mini_admin(request):
     mini_user(request)
-    if not request.user.is_superuser:
+    if not request.user.is_active or not request.user.is_superuser:
         raise RuleError('仅超级管理员可审核企业申请', 403)
 
 
@@ -177,7 +177,7 @@ def creator_application(request):
         'status', 'reason', 'company_name', 'contact_name', 'phone', 'submitted_at',
     ).first()
     return response({
-        'can_create_books': account.can_create_books,
+        'can_create_books': can_create(user),
         'application': current,
         'initial': {'company_name': account.company_name, 'contact_name': account.real_name, 'phone': account.phone},
     })
@@ -188,8 +188,8 @@ def creator_license_ocr(request):
     from .creator_review import normalize_license
     from .license_ocr import recognize
 
-    if request.user.is_superuser:
-        raise RuleError('超级管理员无需申请创作权限', 403)
+    if not can_apply(request.user):
+        raise RuleError('请使用已绑定微信的普通账号申请创作权限。', 403)
     limit(request, 'creator-license-ocr', 12)
     upload = request.FILES.get('license_image')
     if not upload:

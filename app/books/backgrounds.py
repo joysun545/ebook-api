@@ -10,7 +10,7 @@ from django.db.models import Q
 from django.http import FileResponse, JsonResponse, HttpResponse
 from django.shortcuts import get_object_or_404, render, redirect
 from .models import BackgroundAsset, Book, PlatformAudit
-from .domain import RuleError, available, editable, check_quota
+from .domain import RuleError, available, can_create, editable, check_quota
 from .design_rules import STYLES, PALETTES, page_colors
 from . import media_codec
 
@@ -18,7 +18,7 @@ SALT='ebook-background-er1'
 
 
 def permitted(user, asset):
-    return asset.owner_id is None or asset.owner_id==user.id
+    return asset.owner_id is None or (asset.owner_id==user.id and can_create(user))
 
 
 def validate(user, recipe, old=None):
@@ -52,7 +52,7 @@ def pin(book):
     if recipe.get('mode')=='none':return None
     asset=BackgroundAsset.objects.filter(pk=recipe.get('asset')).first()
     if not asset:return None
-    return {'asset':str(asset.id),'color':asset.color,'tintable':bool(asset.texture),'family':asset.family}
+    return {'asset':str(asset.id),'name':asset.name,'color':asset.color,'tintable':bool(asset.texture),'family':asset.family}
 
 
 def resolve(book,source,mode='owner',user=None):
@@ -64,7 +64,7 @@ def resolve(book,source,mode='owner',user=None):
     base=frozen.get('color',asset.color)
     colors=page_colors(recipe,source.get('pages',[]),base)
     args={'book':book, 'user':user or book.owner} if mode=='owner' else {'share':book.share_key}
-    return {**recipe,'name':asset.name,'base_color':base, 'tintable':bool(asset.texture),
+    return {**recipe,'name':asset.name if mode=='owner' else frozen.get('name', ''),'base_color':base, 'tintable':bool(asset.texture),
             'image_url':url(asset,**args), 'texture_url':url(asset,'texture',**args) if asset.texture else '',
             'colors':colors, 'mode':recipe['mode']}
 
@@ -78,7 +78,7 @@ def image(request,pk):
     asset=get_object_or_404(BackgroundAsset,pk=pk)
     allowed=asset.owner_id is None
     if asset.owner_id:
-        if request.user.is_authenticated and request.user.is_active and request.user.id==asset.owner_id:allowed=True
+        if request.user.id==asset.owner_id and can_create(request.user):allowed=True
         grant=request.GET.get('grant','')
         if grant and len(grant)<2048:
             try:
@@ -88,7 +88,7 @@ def image(request,pk):
                     if d.get('book'):
                         b=Book.objects.filter(pk=d['book'],owner=u).first()
                         allowed=bool(b and source_uses({'settings':b.settings},pk) and available(u))
-                    else:allowed=True  # Owner's library preview only, never issued to another user.
+                    else:allowed=can_create(u)  # Library preview grants expire on permission revocation.
             except (signing.BadSignature,ValidationError,ValueError,TypeError):pass
         share=request.GET.get('share','')
         if share:
@@ -110,7 +110,10 @@ def image(request,pk):
 def _list(request):
     from .views import data,limit
     if request.method=='GET':
-        qs=BackgroundAsset.objects.filter(Q(owner=None)|Q(owner=request.user))
+        access=Q(owner=None)
+        if can_create(request.user):
+            access |= Q(owner=request.user)
+        qs=BackgroundAsset.objects.filter(access)
         if request.GET.get('archived')!='1':qs=qs.filter(active=True)
         for name,choices in [('style',dict(STYLES)),('palette',dict((k,n) for k,n,c in PALETTES))]:
             v=request.GET.get(name,'')
@@ -170,14 +173,21 @@ def _detail(request,pk):
     from .views import data
     a=get_object_or_404(BackgroundAsset,pk=pk)
     if a.owner_id!=request.user.id and not(a.owner_id is None and request.user.is_superuser):raise RuleError('不能管理此背景',403)
+    if a.owner_id is not None:
+        editable(request.user)
     before={'active':a.active,'name':a.name}
     if request.method=='DELETE' and data(request).get('purge') is True:
         with transaction.atomic():
             a=BackgroundAsset.objects.select_for_update().get(pk=pk)
             if a.active:raise RuleError('请先下架素材，再清理不再使用的图片',409)
             if a.family:raise RuleError('预置纹理可下架或替换，保留版本记录，不作永久清理',409)
-            refs=Book.objects.filter(Q(settings__background__asset=str(a.id))|Q(published__settings__background__asset=str(a.id)))
-            if refs.exists():raise RuleError('该背景仍被草稿或发布版本使用，不能删除',409)
+            refs=Book.objects.filter(
+                Q(settings__background__asset=str(a.id)) |
+                Q(published__settings__background__asset=str(a.id)) |
+                Q(held__snapshot__settings__background__asset=str(a.id)) |
+                Q(reviews__status='pending', reviews__snapshot__settings__background__asset=str(a.id))
+            )
+            if refs.exists():raise RuleError('该背景仍被草稿、审核中或发布版本使用，不能删除',409)
             files=[(ff.storage,ff.name) for ff in (a.image,a.thumb,a.texture) if ff.name]
             ident=str(a.id);a.delete()
             def remove_files():
@@ -207,6 +217,8 @@ def _detail(request,pk):
 @ensure_csrf_cookie
 def library_page(request):
     if not request.user.is_authenticated:return redirect('/ebook/?login=1')
+    if not request.user.is_superuser and not can_create(request.user):
+        return redirect('/ebook/studio/')
     return render(request,'backgrounds.html')
 
 # Delay imports until views is loaded; views invokes background helpers lazily.

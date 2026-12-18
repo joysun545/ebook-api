@@ -3,7 +3,8 @@ from io import BytesIO
 from unittest.mock import patch
 
 from django.core.files.base import ContentFile
-from django.test import Client, SimpleTestCase, override_settings
+from django.test import Client, TestCase, override_settings
+from django.contrib.auth.models import User
 from PIL import Image
 from .design_rules import settings
 
@@ -14,9 +15,23 @@ API = f'/ebook/api/read/{KEY}/'
 
 
 @override_settings(ALLOWED_HOSTS=[HOST], PUBLIC_ORIGIN='https://' + HOST)
-class ShareCardTests(SimpleTestCase):
+class ShareCardTests(TestCase):
     def setUp(self):
         self.client = Client(enforce_csrf_checks=True, HTTP_HOST=HOST)
+        self.user = User.objects.create_user('reader')
+        self.client.force_login(self.user)
+        published = patch('books.wechat_share.published_book')
+        self.signature_book = published.start()
+        self.addCleanup(published.stop)
+
+    @patch('books.share_preview.published_book')
+    def test_anonymous_read_only(self, lookup):
+        lookup.return_value.published = dict(title='书', settings={}, pages=[dict(asset=KEY)])
+        guest = Client(HTTP_HOST=HOST)
+        self.assertNotContains(guest.get(URL, secure=True), 'id="wxShareDiagnostics"')
+        for endpoint in ['card/', 'signature/']:
+            self.assertEqual(guest.get(API + endpoint, {'url': URL}, secure=True).status_code, 401)
+        self.signature_book.assert_not_called()
 
     @patch('books.share_preview.published_book')
     def test_public_card(self, lookup):
@@ -45,6 +60,7 @@ class ShareCardTests(SimpleTestCase):
     def test_web_share_with_separate_native_origin(self, lookup, ticket, credentials):
         lookup.return_value.published = {'title': '画册', 'pages': [{'asset': KEY}]}
         legacy = Client(HTTP_HOST='joytest.site')
+        legacy.force_login(self.user)
         for client in (self.client, legacy):
             card = client.get(API + 'card/', secure=True).json()
             self.assertEqual(card['url'], URL)

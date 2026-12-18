@@ -11,6 +11,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.utils import timezone
 from django.core import signing
 from .models import Book, Profile, Page, Tier, MembershipAudit
+from ._review_test import approve_creator, reviewed_publish
 
 
 @override_settings(MEDIA_ROOT=tempfile.mkdtemp(), DEBUG=True, SESSION_COOKIE_SECURE=False, CSRF_COOKIE_SECURE=False)
@@ -21,6 +22,7 @@ class PlatformTests(TestCase):
         cls.user = User.objects.create_user('alice', password='test-strong-password')
         cls.other = User.objects.create_user('bob', password='test-strong-password')
         cls.admin = User.objects.create_superuser('admin', password='test-strong-password')
+        approve_creator(cls.user, openid='openid-test')
 
     def setUp(self):
         self.client.force_login(self.user)
@@ -58,7 +60,7 @@ class PlatformTests(TestCase):
         self.assertEqual(r.status_code, 200, r.content)
         b = r.json()
         self.assertEqual(self.client.get('/ebook/api/me/').json()['usage']['pages'], 2)
-        b = self.req(f"books/{b['id']}/publish/", body={'revision': b['revision']}).json()
+        b = reviewed_publish(self.client, b['id'], b['revision']).json()
         key = b['share']
         b['title'] = '修改草稿'
         self.req(f"books/{b['id']}/", 'put', b)
@@ -112,7 +114,6 @@ class PlatformTests(TestCase):
         self.assertIsNone(me['capacity'])
 
     def test_profile_notice_confirmation(self):
-        Profile.objects.create(user=self.user, openid='openid-test')
         r = self.req('profile/consent/', body={'acknowledged': True, 'nickname': '小书友', 'avatar_url': 'https://example.com/a.png'})
         self.assertEqual(r.status_code, 200, r.content)
         self.user.refresh_from_db()
@@ -151,7 +152,7 @@ class PlatformTests(TestCase):
 
     def test_unpublish_revoke_and_delete_with_assets(self):
         b = self.upload(self.create())
-        b = self.req(f"books/{b['id']}/publish/", body={'revision': b['revision']}).json()
+        b = reviewed_publish(self.client, b['id'], b['revision']).json()
         old = b['share']
         b = self.req(f"books/{b['id']}/publish/", 'delete', {'revision': b['revision']}).json()
         self.assertEqual(Client().get(f'/ebook/api/read/{old}/').status_code, 404)

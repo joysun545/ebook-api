@@ -26,6 +26,7 @@
     $('displayNickname').textContent = me.name;
     $('roleSummary').textContent = (me.super_admin ? '超级管理员' : '用户') + ' #' + me.id + ' · ' + (p.wechat_bound ? '已连接微信身份' : '系统账号');
     $('quotaSummary').textContent = me.super_admin ? '只管理平台，不提供个人电子书入口' :
+      !me.can_create_books ? '阅读账号 · 创作申请通过后即可制作画册' :
       (me.capacity.code === 'trial' ? '试用权限' : me.capacity.code + '级权限') + ' · ' + me.usage.books + '/' + me.capacity.books + ' 本';
     $('portrait').src = p.avatar_url || DEFAULT_AVATAR;
     const target = me.super_admin ? '/ebook/console/' : '/ebook/studio/';

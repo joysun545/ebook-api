@@ -1,0 +1,13 @@
+<dialog id="reviewIdentity" aria-labelledby="reviewIdentityTitle">
+  <h2 id="reviewIdentityTitle">验证发布身份</h2>
+  <div id="reviewInstructions">
+    <p>请使用登录本站的同一微信，扫码或搜索打开 <b>JSEBook</b> 小程序，在「我的书架」登录。</p>
+    <img id="reviewCode" alt="JSEBook 小程序码" width="180" height="180" hidden>
+    <p>已登录小程序？请点「刷新发布验证」，或退出小程序账号后重新登录。</p>
+  </div>
+  <p id="reviewIdentityState" role="status"></p>
+  <form method="dialog">
+    <button id="checkReviewIdentity" type="button">重新检测</button>
+    <button id="closeReviewIdentity" class="primary">关闭</button>
+  </form>
+</dialog>

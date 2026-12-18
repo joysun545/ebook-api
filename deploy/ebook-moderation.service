@@ -1,0 +1,20 @@
+# Managed by EBOOK moderation-release.sh
+[Unit]
+Description=E-BOOK WeChat content review worker
+After=network-online.target ebookplatform.service
+Wants=ebookplatform.service
+PartOf=ebookplatform.service
+
+[Service]
+Type=simple
+WorkingDirectory=/root/ebook-api
+# Reuse the live WSGI interpreter, DB, credentials, user and groups via manage_live.
+ExecStart=/bin/bash -ec 'exec /usr/bin/python3 web/creator-review/manage_live.py "$$(/usr/bin/systemctl show ebookplatform.service -p MainPID --value)" moderate_books'
+KillMode=control-group
+Restart=always
+RestartSec=5s
+TimeoutStopSec=30s
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target
