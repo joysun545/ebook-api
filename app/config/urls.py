@@ -10,6 +10,7 @@ from books import creator_review as cr
 from books import miniapp_login as miniapp_pc
 from books import miniapp_login as miniapp_admin
 urlpatterns=[
+ path('ebook/wechat/website/redeem/', website_wechat.redeem),
  path('ebook/wechat/website/start/', website_wechat.start, name='ebook-website-wechat-start'),
  path('ebook/wechat/website/bind/', website_wechat.bind, name='ebook-website-wechat-bind'),
  path('ebook/wechat/website/callback/', website_wechat.callback, name='ebook-website-wechat-callback'),

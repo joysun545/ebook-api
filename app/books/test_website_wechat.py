@@ -104,3 +104,21 @@ class WebsiteWechatTests(TestCase):
         response = client.get(reverse('ebook-website-wechat-callback'), {'state':state,'code':'x'})
         self.assertContains(response, 'M02', status_code=403)
         self.assertNotIn('_auth_user_id',client.session)
+
+    @patch('books.website_wechat.service_credentials', return_value=('mp', 'secret'))
+    @patch('books.website_wechat.exchange', return_value=('phone', 'same'))
+    def test_edge_pin(self, exchange, service):
+        from .website_wechat import key
+        WebsiteWechatIdentity.objects.create(user=self.owner, appid='wx-website-test', openid='web', union_key=key('wx-website-test','same'))
+        edge = Client(HTTP_USER_AGENT='Android Mobile')
+        wx = Client(HTTP_USER_AGENT='Android MicroMessenger')
+        start = reverse('ebook-website-wechat-start')
+        link = edge.get(start).context['wechat_link']
+        state = parse_qs(urlsplit(wx.get(link).url).query)['state'][0]
+        wx.get(start)
+        pin = wx.get(reverse('ebook-website-wechat-callback'), {'state':state,'code':'valid'}).context['pin']
+        path = '/ebook/wechat/website/redeem/'
+        self.assertEqual(Client().post(path, {'pin':pin}).status_code,403)
+        self.assertEqual(edge.post(path, {'pin':pin}).status_code,302)
+        self.assertEqual(edge.session['_auth_user_id'],str(self.owner.pk))
+        self.assertEqual(edge.post(path, {'pin':pin}).status_code,403)
