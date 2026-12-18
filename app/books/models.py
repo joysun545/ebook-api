@@ -108,7 +108,7 @@ def remove_asset_files(sender, instance, **kwargs):
     files = [(f.storage, f.name) for f in [instance.image, instance.thumb, instance.original] if f.name]
 
     def cleanup():
-        for storage, name in files:
+        for storage, name in dict.fromkeys(files):
             storage.delete(name)
 
     transaction.on_commit(cleanup)

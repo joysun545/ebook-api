@@ -138,7 +138,7 @@ def _list(request):
     limit(request,'background-upload',120)
     f=request.FILES.get('file')
     if not f or f.size>media_codec.MAX_BYTES:raise RuleError('背景图片不得超过15MB')
-    try:encoded=media_codec.encode(f.read())
+    try:encoded=media_codec.encode(f.read(), page=True)
     except ValueError as e:raise RuleError(str(e))
     replacement=request.POST.get('replace')
     if replacement:

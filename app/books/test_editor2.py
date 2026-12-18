@@ -1,3 +1,4 @@
+import zipfile
 """ER1 tests run in an isolated Django test database; never use production credentials."""
 import io, json, tempfile
 from datetime import timedelta
@@ -62,8 +63,33 @@ class Editor2Tests(TestCase):
             f=getattr(a,k);self.assertTrue(f.name.endswith('.webp'))
             with f.open('rb') as src:
                 im=Image.open(src);im.load();self.assertEqual(im.format,'WEBP');self.assertIn('A',im.getbands());self.assertEqual(im.getpixel((0,0))[-1],0)
-    def test_webp_asset_size_is_actual_three_files(self):
-        self.upload_page();a=Asset.objects.get(book=self.b);self.assertEqual(a.size,sum(f.size for f in (a.original,a.image,a.thumb)))
+    def test_webp_asset_stores_only_two_files(self):
+        self.upload_page();a=Asset.objects.get(book=self.b);self.assertEqual(a.original.name,a.image.name);self.assertEqual(a.size,a.image.size+a.thumb.size)
+    def test_archive_order_and_atomic_failure(self):
+        def upload_zip(broken):
+            data = io.BytesIO()
+            with zipfile.ZipFile(data, 'w') as archive:
+                archive.writestr('pages/10.png', picture())
+                archive.writestr('pages/2.png', picture('RGB'))
+                if broken:
+                    archive.writestr('pages/11.jpg', b'corrupt')
+            return self.c.post(f'/ebook/api/books/{self.b.pk}/upload/', {
+                'revision': self.b.revision,
+                'file': SimpleUploadedFile('wx-temp', data.getvalue()),
+                'filename': 'test.ZIP',
+            })
+
+        self.assertEqual(upload_zip(True).status_code, 400)
+        self.assertFalse(Asset.objects.exists())
+        self.assertEqual(upload_zip(False).status_code, 201)
+        first, last = self.b.pages.order_by('position')
+        with first.asset.image.open('rb') as image:
+            self.assertEqual(Image.open(image).mode, 'RGB')
+        with last.asset.image.open('rb') as image:
+            self.assertEqual(Image.open(image).mode, 'RGBA')
+        self.b.refresh_from_db()
+        self.assertEqual(self.b.settings['ratio'], '2:3')
+
     def test_webp_correct_mime_and_compat(self):
         self.upload_page();a=Asset.objects.get(book=self.b);r=self.c.get(f'/ebook/image/{a.pk}/');self.assertEqual(r['Content-Type'],'image/webp');r.close()
         r=self.c.get(f'/ebook/image/{a.pk}/?compat=1');self.assertEqual(r['Content-Type'],'image/png');r.close()

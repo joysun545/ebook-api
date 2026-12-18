@@ -2,6 +2,8 @@
 (function(){
 'use strict';
 const F=window.EBookStructure,D=window.EBookDesign;
+const pageSound = new Audio(new URL('page-turn.mp3', document.currentScript.src).href);
+pageSound.preload = 'auto';
 let current=null,cursor=null,active=null,epoch=0,lastAnchor=null;
 function element(tag,cls){const x=document.createElement(tag);x.className=cls;return x;}
 function clearMotion(){epoch++;if(active){active.animations.forEach(a=>a.cancel());clearTimeout(active.timer);active=null;}turning=false;}
@@ -58,6 +60,8 @@ openReader=function(d,key){clearMotion();cursor=null;current=null;oldOpen(d,key)
 renderReader=render;
 turn=function(dir){
  if(turning||!current||!readData)return;dir=dir>0?1:-1;const s=current,at=s.index+dir,to=s.list[at];if(!to)return;
+ pageSound.currentTime = 0;
+ pageSound.play().catch(() => {});
  const effect=readData.settings.effect,animate=['book','lift'].includes(effect)&&zoom===1&&typeof $('readStage').animate==='function'&&!matchMedia('(prefers-reduced-motion: reduce)').matches;
  if(!animate){setTarget(s,at);render();const frame=$('readStage').firstElementChild;if(frame&&frame.animate&&['slide','fade'].includes(effect))frame.animate([{opacity:.25},{opacity:1}],{duration:230});return;}
  // All dimensions come from the current layout. Right leaf => origin at its LEFT edge (the spine).

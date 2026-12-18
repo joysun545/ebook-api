@@ -1,3 +1,6 @@
+from tempfile import TemporaryDirectory
+from pathlib import Path
+from . import page_import
 import hashlib, io, json, secrets, uuid, warnings
 from datetime import timedelta
 from copy import deepcopy
@@ -18,7 +21,7 @@ from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt, ensure_csrf_cookie
 from django.views.decorators.http import require_GET
 from .models import Profile, Book, Asset, Page, Tier, MembershipAudit, Ticket, Rate, ReadingEntry
-from .domain import RuleError, profile, capacity, usage, editable, check_quota, available
+from .domain import RuleError, profile, capacity, usage, editable, check_quota, available, units
 
 from .profile_data import account_payload, private_response
 from . import design_rules, media_codec, book_structure
@@ -383,24 +386,40 @@ def upload(request,pk):
     revision(initial,{'revision':initial_revision})
     limit(request,'book-upload',200)
     f=request.FILES.get('file')
-    if not f or f.size>15*1024*1024:raise RuleError('请上传不超过15MB的图片')
-    try:encoded=media_codec.encode(f.read())
-    except ValueError as exc:raise RuleError(str(exc))
-    files=[]
-    try:
-        with transaction.atomic():
-            editable(request.user);b=owned(request,pk)
-            try:rev=int(request.POST.get('revision','0'))
-            except ValueError:raise RuleError('版本无效')
-            revision(b,{'revision':rev})
-            a=Asset(book=b,size=sum(len(encoded[k]) for k in ('master','image','thumb')))
-            for field,content,ext in [('original',encoded['master'],'webp'),('image',encoded['image'],'webp'),('thumb',encoded['thumb'],'webp')]:
-                ff=getattr(a,field);ff.save(f'{a.id}.{ext}',ContentFile(content),save=False);files.append(ff)
-            a.save();Page.objects.create(book=b,asset=a,position=(max(b.pages.values_list('position',flat=True),default=-1)+1),title='',fit='contain')
-            check_quota(request.user);touch(b)
-    except Exception:
-        for ff in files:ff.storage.delete(ff.name)
-        raise
+    if not f:
+        raise RuleError('请选择图片、PDF、PPT、PPTX 或 ZIP')
+    # Published pages already charged against quota may exceed the current draft.
+    draft = sum(2 if page.spread else 1 for page in initial.pages.all())
+    remaining = capacity(request.user)['pages'] - usage(request.user)['pages'] + units(initial) - draft
+    filename = request.POST.get('filename') or f.name
+    files = []
+    with TemporaryDirectory(prefix='ebook-import-') as tmp:
+        prepared, ratio = page_import.prepare(f, filename, Path(tmp), remaining)
+        try:
+            with transaction.atomic():
+                User.objects.select_for_update().get(pk=request.user.pk)
+                editable(request.user)
+                b = get_object_or_404(Book.objects.select_for_update(), pk=pk, owner=request.user)
+                revision(b, {'revision': initial_revision})
+                position = max(b.pages.values_list('position', flat=True), default=-1) + 1
+                if ratio and not position and b.revision == 1:
+                    b.settings['ratio'] = design_rules.ratio(ratio)
+                for offset, images in enumerate(prepared):
+                    asset = Asset(book=b, size=sum(path.stat().st_size for path in images.values()))
+                    for field, path in images.items():
+                        stored = getattr(asset, field)
+                        stored.save(f'{asset.id}.webp', ContentFile(path.read_bytes()), save=False)
+                        files.append(stored)
+                    # Legacy readers of original resolve to the same compressed object.
+                    asset.original = asset.image.name
+                    asset.save()
+                    Page.objects.create(book=b, asset=asset, position=position + offset, title='', fit='contain')
+                check_quota(request.user)
+                touch(b)
+        except Exception:
+            for stored in files:
+                stored.storage.delete(stored.name)
+            raise
     return JsonResponse(book_dict(b),status=201)
 @api(('DELETE',))
 def delete_page(request,pk,page_id):

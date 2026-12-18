@@ -46,23 +46,25 @@ def webp(im,lossless=False,quality=90):
     return raw
 
 
-def encode(raw):
+def encode(raw, *, page=False):
     # Bound peak memory in the existing one-worker/four-thread Gunicorn process.
     if not _ENCODE_GATE.acquire(timeout=5):raise ValueError('服务器正在处理另一张图片，请稍后重试')
-    try:return _encode(raw)
+    try:return _encode(raw, page)
     finally:_ENCODE_GATE.release()
 
-def _encode(raw):
+def _encode(raw, page=False):
     im=decode(raw)
-    # A lossless decoded-pixel master avoids discarding small text when PNG/JPG are removed.
-    master=webp(im,lossless=True)
+    master = None if page else webp(im, lossless=True)
     display=im.copy();display.thumbnail((2560,2560),Image.Resampling.LANCZOS)
-    display_bytes=webp(display,quality=90)
+    display_bytes=webp(display,quality=82 if page else 90)
     # For small graphic pages the lossless version can be both clearer and smaller.
     lossless_display=webp(display,lossless=True)
     if len(lossless_display)<len(display_bytes):display_bytes=lossless_display
     thumb=im.copy();thumb.thumbnail((480,480),Image.Resampling.LANCZOS)
-    return {'master':master,'image':display_bytes,'thumb':webp(thumb,quality=84),
+    thumb_bytes = webp(thumb, quality=76 if page else 84)
+    if page:
+        thumb_bytes = min(thumb_bytes, webp(thumb, lossless=True), key=len)
+    return {'master':master,'image':display_bytes,'thumb':thumb_bytes,
             'width':im.width,'height':im.height}
 
 
