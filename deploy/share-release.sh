@@ -60,8 +60,24 @@ systemctl is-active "$unit"
 trap - ERR
 echo "PASS Git、模板、静态文件和本机 Nginx 响应检查通过，静态资源 $(wc -l < "$backup/manifest") 项"
 git log -1 --oneline
-if get "api/read/$key/signature/?url=https://$host/ebook/read/$key/" && grep -q '"signature"' "$backup/response"; then
+status=$(curl -sS --max-time 20 --resolve "$host:443:127.0.0.1" \
+    -G --data-urlencode "url=https://$host/ebook/read/$key/" \
+    -o "$backup/signature.json" -w '%{http_code}' "https://$host/ebook/api/read/$key/signature/") || {
+    echo "WARN 已部署，签名接口连接失败" >&2
+    exit 2
+}
+echo "微信签名 HTTP $status"
+if [[ $status == 200 ]] && grep -q '"signature"' "$backup/signature.json"; then
     echo "PASS 服务号 JS-SDK 签名可用，请在微信内实测卡片"
-else
-    echo "WARN 服务号签名不可用，请检查服务号凭据、出口 IP 白名单与网络"
+    exit 0
 fi
+if grep -q '"invalid URL"' "$backup/signature.json"; then
+    echo "WARN 已部署，签名接口拒绝了阅读网址或 Host，尚未请求微信"
+elif grep -q '"configuration"' "$backup/signature.json"; then
+    echo "WARN 已部署，服务号凭据缺失"
+elif grep -q '"ticket unavailable"' "$backup/signature.json"; then
+    echo "WARN 已部署，网址校验通过，但未取得微信 JS-SDK 票据"
+else
+    echo "WARN 已部署，签名接口返回异常"
+fi
+exit 2

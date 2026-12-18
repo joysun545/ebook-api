@@ -32,6 +32,29 @@ class ShareCardTests(SimpleTestCase):
         del book.published['settings']['description']
         self.assertIn('2 页', self.client.get(API + 'card/', secure=True).json()['description'])
 
+    @override_settings(PUBLIC_ORIGIN='https://joytest.site', ALLOWED_HOSTS=['joytest.site', HOST])
+    @patch('books.wechat_share.service_credentials', return_value=('wxapp', 'secret'))
+    @patch('books.wechat_share.ticket', return_value='ticket')
+    @patch('books.share_preview.published_book')
+    def test_web_share_with_separate_native_origin(self, lookup, ticket, credentials):
+        lookup.return_value.published = {'title': '画册', 'pages': [{'asset': KEY}]}
+        legacy = Client(HTTP_HOST='joytest.site')
+        for client in (self.client, legacy):
+            card = client.get(API + 'card/', secure=True).json()
+            self.assertEqual(card['url'], URL)
+            self.assertEqual(card['image'], URL + 'cover/' + KEY + '/')
+            reader = client.get(f'/ebook/read/{KEY}/', secure=True)
+            self.assertContains(reader, f'property="og:url" content="{URL}"')
+            self.assertContains(reader, f'property="og:image" content="{card["image"]}"')
+
+        path = API + 'signature/'
+        for client, url in [(legacy, URL), (self.client, URL.replace(HOST, 'joytest.site')),
+                            (legacy, URL.replace(HOST, 'joytest.site'))]:
+            self.assertEqual(client.get(path, {'url': url}, secure=True).status_code, 400)
+        ticket.assert_not_called()
+        self.assertEqual(self.client.get(path + '?url=' + URL, secure=True).status_code, 200)
+        self.assertEqual(self.client.get(path, {'url': URL}, secure=True).status_code, 200)
+
     @patch('books.wechat_share.service_credentials', return_value=('wxapp', 'secret'))
     @patch('books.wechat_share.ticket', return_value='ticket')
     def test_signature(self, ticket, credentials):

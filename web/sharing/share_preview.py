@@ -1,7 +1,6 @@
 """Metadata and letterboxed social previews for public E·BOOK links."""
 from io import BytesIO
 
-from django.conf import settings
 from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import render
 from django.views.decorators.http import require_safe
@@ -9,6 +8,7 @@ from PIL import Image, ImageOps
 
 from .models import Asset
 from .views import RuleError, published_book
+from .wechat_share import reader_url
 
 SIZE = 600
 INSET = 16
@@ -37,7 +37,7 @@ def reader(request, key):
 
 
 def metadata(request, book, key):
-    url = settings.PUBLIC_ORIGIN.rstrip('/') + f'/ebook/read/{key}/'
+    url = reader_url(key)
     asset = first_asset(book)
     snapshot = book.published
     title = snapshot.get('title') or 'E·BOOK 企业画册'

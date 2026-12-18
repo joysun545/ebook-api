@@ -5,15 +5,19 @@ import time
 from urllib.parse import urlsplit
 
 import requests
-from django.conf import settings
 from django.core.cache import cache
 from django.http import JsonResponse
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET
 
-from .website_wechat import service_credentials
+from .website_wechat import WEBSITE_ORIGIN, service_credentials
 
 API = 'https://api.weixin.qq.com/cgi-bin/'
+
+
+def reader_url(key):
+    """Use the same trusted URL for public links, cover images and JS-SDK signing."""
+    return f'{WEBSITE_ORIGIN}/ebook/read/{key}/'
 
 
 def ticket(appid, secret):
@@ -45,10 +49,9 @@ def ticket(appid, secret):
 @require_GET
 def signature(request, key):
     url = request.GET.get('url', '')
-    origin = getattr(settings, 'PUBLIC_ORIGIN', 'https://ebook.joysundigitech.com').rstrip('/')
-    expected = origin + f'/ebook/read/{key}/'
+    expected = reader_url(key)
     if (len(url) > 4096 or '#' in url or url.partition('?')[0] != expected
-            or not origin.startswith('https://') or urlsplit(origin).netloc != request.get_host()):
+            or not expected.startswith('https://') or urlsplit(expected).netloc != request.get_host()):
         return JsonResponse({'error': 'invalid URL'}, status=400)
     appid, secret = service_credentials()
     if not appid or not secret:

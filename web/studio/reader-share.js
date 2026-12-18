@@ -60,6 +60,8 @@ document.addEventListener('DOMContentLoaded', () => {
   async function configure() {
     const meta = name => document.querySelector('meta[property="og:' + name + '"]')?.content;
     if (!wechat || !publicKey || !meta('url')) return;
+    // Legacy links can still be read on their original host. Only sign the registered host.
+    if (new URL(meta('url')).origin !== location.origin) return;
     function update(state) {
       sdkState = state;
       if (dialog.open && hint.dataset.target) guide(hint.dataset.target);
@@ -141,7 +143,9 @@ document.addEventListener('DOMContentLoaded', () => {
   async function send(target) {
     if (!card) return;
     if (target && wechat) {
-      if (!publicKey) return location.assign(card.url + '#' + target);
+      if (!publicKey || new URL(card.url).origin !== location.origin) {
+        return location.assign(card.url + '#' + target);
+      }
       hint.dataset.target = target;
       guide(target);
       return;

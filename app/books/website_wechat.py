@@ -17,7 +17,9 @@ from django.views.decorators.http import require_GET, require_POST
 
 from .models import WebsiteWechatIdentity
 
-CALLBACK = 'https://ebook.joysundigitech.com/ebook/wechat/website/callback/'
+# The registered Web host can differ from PUBLIC_ORIGIN used by native clients.
+WEBSITE_ORIGIN = 'https://ebook.joysundigitech.com'
+CALLBACK = WEBSITE_ORIGIN + '/ebook/wechat/website/callback/'
 SESSION_KEY = 'ebook_website_wechat'
 STATE_LIFETIME = 300
 
