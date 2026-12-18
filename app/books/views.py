@@ -147,12 +147,19 @@ def miniapp_return(request, *, retry_entry=False):
 
 @ensure_csrf_cookie
 def landing(request):
-    from .website_wechat import enabled
+    from .website_wechat import enabled, mobile, start
     if miniapp_workbench(request):
         if request.user.is_authenticated and request.GET.get('login') != '1':
             return redirect('/ebook/studio/?miniapp=1')
         return miniapp_return(request)
     destination='/ebook/console/' if request.user.is_authenticated and request.user.is_superuser else '/ebook/studio/'
+    if mobile(request) and request.GET.get('login') != 'miniapp':
+        if request.user.is_authenticated:
+            return redirect(destination)
+        if request.session.get('signed_out') and request.GET.get('login') == '1':
+            return redirect('/ebook/')
+        if not request.session.get('signed_out'):
+            return start(request)
     return render(request,'landing.html',{'destination':destination, 'website_wechat_enabled':enabled()})
 @ensure_csrf_cookie
 def studio(request):
@@ -169,7 +176,10 @@ def console_page(request):
     return render(request,'console.html')
 def login_page(request): return redirect('/ebook/?login=1')
 @api(('POST',))
-def signout(request): logout(request);return JsonResponse({'ok':True})
+def signout(request):
+    logout(request)
+    request.session['signed_out'] = True
+    return JsonResponse({'ok':True})
 @csrf_exempt
 def wechat_login(request):
     if request.method!='POST':return JsonResponse({'error':'method'},status=405)

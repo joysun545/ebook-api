@@ -1,4 +1,5 @@
 """Website OAuth with explicit binding to an existing E·BOOK account."""
+import hashlib
 import os
 import re
 import secrets
@@ -44,22 +45,36 @@ def destination(user):
     return '/ebook/console/' if user.is_superuser else '/ebook/studio/'
 
 
-def begin(request, *, bind_user=None):
-    appid, secret = credentials()
+def service_credentials():
+    return os.getenv('EBOOK_WECHAT_MP_APPID'), os.getenv('EBOOK_WECHAT_MP_SECRET')
+
+
+def mobile(request):
+    ua = request.headers.get('User-Agent', '').lower()
+    return ('micromessenger' in ua and ('android' in ua or 'iphone' in ua or 'ipad' in ua)
+            and 'miniprogram' not in ua and all(service_credentials())
+            and service_credentials()[0] != credentials()[0] and enabled())
+
+
+def begin(request, *, bind_user=None, consent=False, resume=None):
+    mp = bind_user is None and (consent or mobile(request))
+    appid, secret = service_credentials() if mp else credentials()
     if not appid or not secret:
         return message(request, '网站微信扫码尚未配置。请使用现有方式登录。', status=503)
     state = secrets.token_urlsafe(32)
-    target = request.GET.get('next', '')
+    target = resume if resume is not None else request.GET.get('next', '')
     if not re.fullmatch(r'/ebook/read/[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}/#page=[0-9]{1,8}', target, re.I):
         target = ''
     request.session[SESSION_KEY] = {
         'state': state, 'appid': appid, 'expires': time.time() + STATE_LIFETIME,
-        'bind_user': bind_user, 'next': target,
+        'mp': mp, 'consent': consent, 'bind_user': bind_user, 'next': target,
     }
     params = urlencode({
         'appid': appid, 'redirect_uri': CALLBACK, 'response_type': 'code',
-        'scope': 'snsapi_login', 'state': state,
+        'scope': ('snsapi_userinfo' if consent else 'snsapi_base') if mp else 'snsapi_login', 'state': state,
     })
+    if mp:
+        return redirect('https://open.weixin.qq.com/connect/oauth2/authorize?' + params + '#wechat_redirect')
     return redirect('https://open.weixin.qq.com/connect/qrconnect?' + params + '#wechat_redirect')
 
 
@@ -92,7 +107,48 @@ def exchange(appid, secret, code):
     if not isinstance(result, dict) or result.get('errcode'):
         return None
     openid = result.get('openid')
-    return openid if isinstance(openid, str) and 0 < len(openid) <= 128 else None
+    if not isinstance(openid, str) or not 0 < len(openid) <= 128:
+        return None
+    union = result.get('unionid')
+    if not union and result.get('access_token') and result.get('scope') in ('snsapi_userinfo', 'snsapi_login'):
+        try:
+            info = requests.get('https://api.weixin.qq.com/sns/userinfo', params={
+                'access_token': result['access_token'], 'openid': openid,
+            }, timeout=8, allow_redirects=False)
+            info.raise_for_status()
+            data = info.json()
+            if isinstance(data, dict) and data.get('openid') == openid and not data.get('errcode'):
+                union = data.get('unionid')
+        except (requests.RequestException, ValueError):
+            pass
+    return openid, union if isinstance(union, str) and 0 < len(union) <= 128 else None
+
+
+def key(appid, identifier):
+    return hashlib.sha256(f'{appid}:{identifier}'.encode()).hexdigest()
+
+
+@transaction.atomic
+def resolve(appid, openid, union, mp):
+    web = credentials()[0]
+    rows = WebsiteWechatIdentity.objects.select_for_update().filter(appid=web)
+    uid = key(web, union) if union else None
+    if mp:
+        mid = key(appid, openid)
+        row = rows.filter(service_key=mid).first()
+        if not row and uid:
+            row = rows.filter(union_key=uid).first()
+        if not row or not row.union_key or (uid and row.union_key != uid) or row.service_key not in (None, mid):
+            return None
+        if not row.service_key and row.user.is_active:
+            row.service_key = mid
+            row.save(update_fields=['service_key'])
+    else:
+        row = rows.filter(openid=openid).first()
+        if row and uid and not row.union_key and row.user.is_active:
+            row.union_key = uid
+            row.save(update_fields=['union_key'])
+    return row
 
 
 @never_cache
@@ -101,37 +157,49 @@ def callback(request):
     pending = request.session.get(SESSION_KEY, {})
     state = request.GET.get('state', '')
     appid, secret = credentials()
+    mp = pending.get('mp', False)
+    if mp:
+        appid, secret = service_credentials()
     if (not state or not constant_time_compare(state, pending.get('state', ''))
             or pending.get('expires', 0) <= time.time()
             or not appid or not secret or pending.get('appid') != appid):
-        return message(request, '授权已失效，请重新扫码。', status=400)
+        return message(request, '授权已失效，请重新登录。', status=400)
     request.session.pop(SESSION_KEY, None)
 
     target = pending.get('bind_user')
     if target is not None and (request.user.pk != target or not request.user.is_active):
         return message(request, '绑定期间登录账号已变化，请重新登录并发起绑定。', status=403)
     code = request.GET.get('code', '')
-    openid = exchange(appid, secret, code) if 0 < len(code) <= 256 else None
-    if not openid:
-        return message(request, '微信授权未完成，请重新扫码。', status=400)
+    result = exchange(appid, secret, code) if 0 < len(code) <= 256 else None
+    if not result:
+        return message(request, '微信授权未完成，请重新登录。', status=400)
 
+    openid, union = result
     if target is not None:
-        return complete_binding(request, appid, openid)
-    identity = WebsiteWechatIdentity.objects.filter(appid=appid, openid=openid).select_related('user').first()
+        return complete_binding(request, appid, openid, union)
+    try:
+        identity = resolve(appid, openid, union, mp)
+    except IntegrityError:
+        return message(request, '微信身份存在冲突，已保留原绑定。', status=409)
+    if mp and not identity:
+        if not union and not pending['consent']:
+            return begin(request, consent=True, resume=pending['next'])
+        return message(request, '未匹配到原书架。请先用同一微信在电脑端重新扫码登录 E·BOOK，再返回微信重试。未创建新账号。', status=403)
     if identity is None:
         return message(request, '该微信尚未绑定 E·BOOK 账号。请用 E·BOOK 小程序扫码登录原账号，再到个人中心绑定网站微信。',
                        status=403, back='/ebook/?login=miniapp')
     if not identity.user.is_active:
         return message(request, '该 E·BOOK 账号已停用。', status=403)
+    request.session.pop("signed_out", None)
     login(request, identity.user, backend='django.contrib.auth.backends.ModelBackend')
     return redirect(pending['next'] or destination(identity.user))
 
 
-def complete_binding(request, appid, openid):
+def complete_binding(request, appid, openid, union):
     try:
         with transaction.atomic():
             identity, _ = WebsiteWechatIdentity.objects.get_or_create(
-                appid=appid, openid=openid, defaults={'user': request.user},
+                appid=appid, openid=openid, defaults={'user': request.user, 'union_key': key(appid, union) if union else None},
             )
     except IntegrityError:
         identity = None

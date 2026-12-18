@@ -213,6 +213,8 @@ class MiniappAdminBinding(models.Model):
 
 
 class WebsiteWechatIdentity(models.Model):
+    union_key = models.CharField(max_length=64, unique=True, null=True, blank=True)
+    service_key = models.CharField(max_length=64, unique=True, null=True, blank=True)
     user = models.ForeignKey(User, on_delete=models.CASCADE)
     appid = models.CharField(max_length=32)
     openid = models.CharField(max_length=128)

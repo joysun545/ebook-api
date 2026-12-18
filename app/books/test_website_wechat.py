@@ -20,7 +20,7 @@ class WebsiteWechatTests(TestCase):
         self.assertEqual(response.status_code, 302)
         return parse_qs(urlsplit(response.url).query)['state'][0]
 
-    @patch('books.website_wechat.exchange', return_value='website-openid')
+    @patch('books.website_wechat.exchange', return_value=('website-openid', None))
     def test_binding_and_fresh_login_reuse_existing_account(self, exchange):
         self.client.force_login(self.owner)
         state = self.authorize(self.client, 'ebook-website-wechat-bind', 'post')
@@ -37,7 +37,7 @@ class WebsiteWechatTests(TestCase):
         self.assertEqual(get_user_model().objects.count(), 1)
         self.assertEqual(exchange.call_count, 2)
 
-    @patch('books.website_wechat.exchange', return_value='unbound-openid')
+    @patch('books.website_wechat.exchange', return_value=('unbound-openid', None))
     def test_unbound_identity_does_not_create_or_attach_account(self, exchange):
         state = self.authorize(self.client, 'ebook-website-wechat-start')
         response = self.client.get(reverse('ebook-website-wechat-callback'), {'state': state, 'code': 'login'})
@@ -45,7 +45,7 @@ class WebsiteWechatTests(TestCase):
         self.assertFalse(WebsiteWechatIdentity.objects.exists())
         self.assertEqual(get_user_model().objects.count(), 1)
 
-    @patch('books.website_wechat.exchange', return_value='already-bound')
+    @patch('books.website_wechat.exchange', return_value=('already-bound', None))
     def test_binding_cannot_move_another_accounts_identity(self, exchange):
         other = get_user_model().objects.create_user(username='other')
         WebsiteWechatIdentity.objects.create(user=other, appid='wx-website-test', openid='already-bound')
@@ -61,3 +61,29 @@ class WebsiteWechatTests(TestCase):
         client = Client(enforce_csrf_checks=True)
         client.force_login(self.owner)
         self.assertEqual(client.post(path).status_code, 403)
+
+    @patch('books.website_wechat.service_credentials', return_value=('mp', 'secret'))
+    @patch('books.website_wechat.exchange')
+    def test_mobile_reuses_web_account(self, exchange, mp):
+        WebsiteWechatIdentity.objects.create(user=self.owner, appid='wx-website-test', openid='web')
+        exchange.side_effect = [('web','same'), ('phone',None), ('phone','same'), ('phone',None), ('phone','other')]
+        callback = reverse('ebook-website-wechat-callback')
+        state = self.authorize(self.client, 'ebook-website-wechat-start')
+        self.client.get(callback, {'state':state,'code':'desktop'})
+        def finish(client, response):
+            state = parse_qs(urlsplit(response.url).query)['state'][0]
+            return client.get(callback, {'state':state,'code':'mobile'})
+        for status in [302,302,403]:
+            client = Client(HTTP_USER_AGENT='iPhone MicroMessenger')
+            response = client.get('/ebook/')
+            self.assertIn('scope=snsapi_base',response.url)
+            response = finish(client,response)
+            if exchange.call_count == 2:
+                self.assertIn('scope=snsapi_userinfo',response.url)
+                response = finish(client,response)
+            self.assertEqual(response.status_code,status)
+            if status == 302:
+                self.assertEqual(client.session['_auth_user_id'],str(self.owner.pk))
+            else:
+                self.assertNotIn('_auth_user_id',client.session)
+        self.assertEqual(get_user_model().objects.count(),1)
