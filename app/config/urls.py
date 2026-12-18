@@ -17,6 +17,7 @@ urlpatterns=[
  path('ebook/phone/start/', phone_login.start),
  path('ebook/phone/<str:pk>/status/', phone_login.status),
  path('ebook/phone/<str:pk>/consume/', phone_login.consume),
+ path('ebook/wechat/website/qr/', website_wechat.qr, name='ebook-website-wechat-qr'),
  path('ebook/wechat/website/start/', website_wechat.start, name='ebook-website-wechat-start'),
  path('ebook/wechat/website/bind/', website_wechat.bind, name='ebook-website-wechat-bind'),
  path('ebook/wechat/website/callback/', website_wechat.callback, name='ebook-website-wechat-callback'),

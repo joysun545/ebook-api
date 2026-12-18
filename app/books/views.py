@@ -18,6 +18,7 @@ from django.http import JsonResponse, FileResponse, HttpResponse
 from django.shortcuts import render, redirect, get_object_or_404
 from django.middleware.csrf import CsrfViewMiddleware, get_token
 from django.utils import timezone
+from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_exempt, ensure_csrf_cookie
 from django.views.decorators.http import require_GET
 from .models import Profile, Book, Asset, Page, Tier, MembershipAudit, Ticket, Rate, ReadingEntry
@@ -150,9 +151,10 @@ def miniapp_return(request, *, retry_entry=False):
     return response
 
 
+@never_cache
 @ensure_csrf_cookie
 def landing(request):
-    from .website_wechat import enabled, mobile, start
+    from .website_wechat import WEBSITE_ORIGIN, enabled, mobile, phone_browser, start
     if miniapp_workbench(request):
         if request.user.is_authenticated and request.GET.get('login') != '1':
             return redirect('/ebook/studio/?miniapp=1')
@@ -165,7 +167,10 @@ def landing(request):
             return redirect('/ebook/')
         if not request.session.get('signed_out'):
             return start(request)
-    return render(request,'landing.html',{'destination':destination, 'website_wechat_enabled':enabled()})
+    return render(request, 'landing.html', {
+        'destination': destination, 'website_wechat_enabled': enabled(),
+        'phone_browser': phone_browser(request), 'website_origin': WEBSITE_ORIGIN,
+    })
 @ensure_csrf_cookie
 def studio(request):
     embedded = miniapp_workbench(request)

@@ -9,11 +9,12 @@ from urllib.parse import urlencode
 import requests
 from django.contrib.auth import login
 from django.db import IntegrityError, transaction
+from django.http import HttpResponse, JsonResponse
 from django.shortcuts import redirect, render
 from django.utils.crypto import constant_time_compare
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_protect
-from django.views.decorators.http import require_GET, require_POST
+from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
 from .models import WebsiteWechatIdentity
 
@@ -62,10 +63,17 @@ def valid_reader(target):
     return re.fullmatch(r'/ebook/read/[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}/#page=[0-9]{1,8}', target, re.I)
 
 
-def begin(request, *, bind_user=None, consent=False, resume=None):
-    mp = bind_user is None and (consent or mobile(request))
+def phone_browser(request):
+    ua = request.headers.get('User-Agent', '').lower()
+    return 'miniprogram' not in ua and bool(re.search('android|iphone|ipad|ipod|harmonyos|mobile', ua))
+
+
+def begin(request, *, bind_user=None, consent=False, resume=None, embedded=False):
+    mp = not embedded and bind_user is None and (consent or mobile(request))
     appid, secret = service_credentials() if mp else credentials()
     if not appid or not secret:
+        if embedded:
+            return JsonResponse({'error': '网站微信扫码暂不可用。'}, status=503)
         return message(request, '网站微信扫码尚未配置。请使用现有方式登录。', status=503)
     state = secrets.token_urlsafe(32)
     target = resume if resume is not None else request.GET.get('next', '')
@@ -76,24 +84,39 @@ def begin(request, *, bind_user=None, consent=False, resume=None):
     attempts = dict(list(attempts.items())[-4:])
     attempts[state] = {
         'state': state, 'appid': appid, 'expires': time.time() + STATE_LIFETIME,
-        'mp': mp, 'consent': consent, 'bind_user': bind_user, 'next': target,
+        'mp': mp, 'consent': consent, 'bind_user': bind_user, 'next': target, 'embedded': embedded,
     }
     request.session[SESSION_KEY] = attempts
-    params = urlencode({
+    params = {
         'appid': appid, 'redirect_uri': CALLBACK, 'response_type': 'code',
         'scope': ('snsapi_userinfo' if consent else 'snsapi_base') if mp else 'snsapi_login', 'state': state,
-    })
-    if mp:
-        return redirect('https://open.weixin.qq.com/connect/oauth2/authorize?' + params + '#wechat_redirect')
-    return redirect('https://open.weixin.qq.com/connect/qrconnect?' + params + '#wechat_redirect')
+    }
+    if embedded:
+        params.update(redirect_uri=CALLBACK + '?embedded=1', login_type='jssdk',
+                      self_redirect='true', style='black')
+    path = 'oauth2/authorize' if mp else 'qrconnect'
+    url = f'https://open.weixin.qq.com/connect/{path}?' + urlencode(params) + '#wechat_redirect'
+    if embedded:
+        return JsonResponse({'url': url, 'expiresIn': STATE_LIFETIME})
+    return redirect(url)
+
+
+@never_cache
+@require_POST
+@csrf_protect
+def qr(request):
+    if request.user.is_authenticated:
+        return JsonResponse({'redirect': destination(request.user)})
+    if phone_browser(request):
+        return JsonResponse({'error': '请使用手机微信登录。'}, status=400)
+    return begin(request, embedded=True)
 
 
 @never_cache
 @require_GET
 def start(request):
-    ua = request.headers.get('User-Agent', '').lower()
-    if re.search('android|iphone|ipad|ipod|harmonyos|mobile', ua) and 'miniprogram' not in ua:
-        if 'micromessenger' not in ua:
+    if phone_browser(request):
+        if 'micromessenger' not in request.headers.get('User-Agent', '').lower():
             if request.user.is_authenticated:
                 return redirect(destination(request.user))
             from .phone_login import page
@@ -174,10 +197,32 @@ def resolve(appid, openid, union, mp):
 
 
 @never_cache
-@require_GET
+@require_http_methods(['GET', 'POST'])
+@csrf_protect
 def callback(request):
+    embedded = request.method == 'POST'
+    if not embedded and request.GET.getlist('embedded') == ['1']:
+        # WeChat navigates only the child frame. Its GET may omit SameSite
+        # cookies. The parent reads the URL and submits a same-origin POST.
+        return HttpResponse('<!doctype html><meta charset="utf-8"><title>E·BOOK</title>', headers={
+            'X-Frame-Options': 'SAMEORIGIN',
+            'Content-Security-Policy': "default-src 'none'; frame-ancestors 'self'; "
+                                       "base-uri 'none'; form-action 'none'; sandbox allow-same-origin",
+            'Referrer-Policy': 'no-referrer',
+        })
+
+    def reject(text, status, *, unbound=False):
+        if embedded:
+            return JsonResponse({'error': text, 'unbound': unbound}, status=status)
+        return message(request, text, status=status, back='/ebook/?login=miniapp' if unbound else '/ebook/?login=1')
+
+    params = request.POST if embedded else request.GET
+    if len(params.getlist('state')) != 1 or len(params.getlist('code')) > 1:
+        return reject('授权参数无效，请重新登录。', 400)
+    if embedded and request.user.is_authenticated:
+        return reject('登录状态已更改，请刷新首页。', 409)
     attempts = request.session.get(SESSION_KEY, {})
-    state = request.GET.get('state', '')
+    state = params['state']
     pending = attempts.get(state, {})
     if not isinstance(pending, dict):
         pending = {}
@@ -185,22 +230,23 @@ def callback(request):
     mp = pending.get('mp', False)
     if mp:
         appid, secret = service_credentials()
-    if (not state or not constant_time_compare(state, pending.get('state', ''))
+    if (not state or pending.get('embedded', False) != embedded
+            or not constant_time_compare(state, pending.get('state', ''))
             or pending.get('expires', 0) <= time.time()
             or not appid or not secret or pending.get('appid') != appid):
-        if mobile(request):
+        if not embedded and mobile(request):
             return message(request, '本次授权已过期或已使用。直接阅读请点下方链接。要登录手机浏览器，请在原浏览器重新发起。', status=400, back='/ebook/wechat/website/start/')
-        return message(request, '授权已失效，请重新登录。', status=400)
+        return reject('授权已失效，请重新登录。', 400)
     attempts.pop(state)
     request.session[SESSION_KEY] = attempts
 
     target = pending.get('bind_user')
     if target is not None and (request.user.pk != target or not request.user.is_active):
         return message(request, '绑定期间登录账号已变化，请重新登录并发起绑定。', status=403)
-    code = request.GET.get('code', '')
+    code = '' if 'error' in params else params.get('code', '')
     result = exchange(appid, secret, code) if 0 < len(code) <= 256 else None
     if not result:
-        return message(request, '微信授权未完成，请重新登录。', status=400)
+        return reject('微信授权未完成，请重新登录。', 400)
 
     openid, union = result
     if target is not None:
@@ -208,7 +254,7 @@ def callback(request):
     try:
         identity = resolve(appid, openid, union, mp)
     except IntegrityError:
-        return message(request, '微信身份存在冲突，已保留原绑定。', status=409)
+        return reject('微信身份存在冲突，已保留原绑定。', 409)
     if mp and not identity:
         if not union and not pending['consent']:
             return begin(request, consent=True, resume=pending['next'])
@@ -221,13 +267,14 @@ def callback(request):
             return page(request, pending['next'], '服务号未匹配原书架，可用已绑定的 JSEBook 小程序确认。不会合并或新建账号。')
         return message(request, reason + ' 未创建新账号。', status=403)
     if identity is None:
-        return message(request, '该微信尚未绑定 E·BOOK 账号。请用 E·BOOK 小程序扫码登录原账号，再到个人中心绑定网站微信。',
-                       status=403, back='/ebook/?login=miniapp')
+        return reject('该微信尚未绑定 E·BOOK 账号。请用 E·BOOK 小程序扫码登录原账号，再到个人中心绑定网站微信。',
+                      403, unbound=True)
     if not identity.user.is_active:
-        return message(request, '该 E·BOOK 账号已停用。', status=403)
+        return reject('该 E·BOOK 账号已停用。', 403)
     request.session.pop("signed_out", None)
     login(request, identity.user, backend='django.contrib.auth.backends.ModelBackend')
-    return redirect(pending['next'] or destination(identity.user))
+    location = pending['next'] or destination(identity.user)
+    return JsonResponse({'redirect': location}) if embedded else redirect(location)
 
 
 def complete_binding(request, appid, openid, union):

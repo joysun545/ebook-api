@@ -16,18 +16,8 @@ pattern = (
     r"|<script\b(?=[^>]*\blanding\.js\b)[^>]*>\s*</script>"
 )
 updated, count = re.subn(pattern, lambda _: block, text, flags=re.S)
-if count != 1 or 'id="loginModal"' not in text:
-    parser.error("未匹配到唯一的 E·BOOK 首页登录脚本。")
-updated = re.sub(
-    r'<p class="qr-note">.*?</p>',
-    '<p class="qr-note">请使用微信确认身份后继续。</p>',
-    updated, flags=re.S,
-)
-updated = re.sub(
-    r'<p class="modal-desc">.*?</p>',
-    '<p class="modal-desc">使用微信授权登录 E·BOOK。</p>',
-    updated, count=1, flags=re.S,
-)
+if count != 1 or text.count('id="loginModal"') != 1 or 'id="qrSlot"' not in text:
+    parser.error("请先用 web/homepage/deploy.py 安装带内嵌扫码区域的 E·BOOK 首页。")
 sys_backup = args.template.with_name(args.template.name + ".before-pldp-bridge")
 if updated != text:
     if not sys_backup.exists():

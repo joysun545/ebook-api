@@ -21,6 +21,7 @@ directory = Path(__file__).resolve().parent
 artwork = base64.b64encode((directory / "corporate-catalogs.webp").read_bytes()).decode("ascii")
 hero_markup = (directory / "hero.html").read_text(encoding="utf-8").replace("{{ARTWORK}}", artwork)
 patched, sections = hero.subn(lambda match: match[1] + "\n" + hero_markup + "</main>", source)
+patched = re.sub(r'<dialog id="loginModal"[^>]*>.*?</dialog>', '', patched, flags=re.S)
 patched, titles = re.subn(r"<title>[^<]*</title>", "<title>E·BOOK · 企业宣传画册制作平台</title>", patched)
 patched = re.sub(r'<a href="#(?:possibilities|experience)"[^>]*>.*?</a>', '', patched, flags=re.S)
 patched, entries = re.subn(

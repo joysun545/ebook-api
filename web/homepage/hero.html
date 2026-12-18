@@ -5,5 +5,29 @@
   </div>
   <figure class="ebook-catalog-art">
     <img src="data:image/webp;base64,{{ARTWORK}}" alt="摊开的工业产品画册展示零部件，旁边叠放着企业介绍画册" decoding="async">
+    <div id="loginModal" role="dialog" aria-label="微信扫码登录" hidden
+         data-csrf="{{ csrf_token }}"
+         {% if website_wechat_enabled %}
+         data-origin="{{ website_origin }}"
+         data-start="{% url 'ebook-website-wechat-start' %}"
+         data-qr="{% url 'ebook-website-wechat-qr' %}"
+         data-callback="{% url 'ebook-website-wechat-callback' %}"
+         data-phone="{{ phone_browser|yesno:'yes,no' }}"
+         {% endif %}>
+      <div id="qrSlot"></div>
+      <div id="qrInfo">
+        <img id="qrImage" hidden alt="E·BOOK 小程序登录二维码">
+        <p id="qrState" role="status"></p>
+        <button type="button" id="miniLogin" class="enter" hidden>用 E·BOOK 小程序扫码</button>
+        <button type="button" id="website-wechat-login" hidden>网站微信扫码</button>
+      </div>
+      <button type="button" id="closeLogin" aria-label="关闭登录" title="关闭登录">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+      <button type="button" id="retryLogin" aria-label="刷新二维码" title="刷新二维码">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10a8 8 0 1 1 1.2 7M4 4v6h6"/></svg>
+        <span>刷新二维码</span>
+      </button>
+    </div>
   </figure>
 </section>
