@@ -16,7 +16,7 @@
   const next = params.get('next') || '';
   const readingReturn = /^\/ebook\/read\/[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\/#page=\d{1,8}$/i.test(next) ? next : '';
   const miniPath = '/ebook/api/miniapp-pc/';
-  let attempt;
+  let attempt, cancellingMini;
 
   function withReader(path) {
     return path + (readingReturn ? '?next=' + encodeURIComponent(readingReturn) : '');
@@ -46,7 +46,11 @@
       clearTimeout(attempt.timer);
       attempt.controller.abort();
       if (attempt.ticket) {
-        void request(miniPath + attempt.ticket.id + '/cancel/', {}).catch(() => {});
+        // Finish cancelling the old code before refreshing it on the same session.
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 5000);
+        cancellingMini = request(miniPath + attempt.ticket.id + '/cancel/', {}, controller.signal)
+          .catch(() => {}).finally(() => clearTimeout(timer));
       }
       attempt = null;
     }
@@ -169,6 +173,8 @@
   }
 
   async function miniLogin(active) {
+    if (cancellingMini) await cancellingMini;
+    if (active !== attempt) return;
     const ticket = await request(miniPath + 'start/', {}, active.controller.signal);
     if (active !== attempt) return;
     if (!ticket.payload) throw new Error('小程序二维码暂不可用。');

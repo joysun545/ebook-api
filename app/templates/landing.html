@@ -417,6 +417,24 @@ body > header.joysun-app-header[data-joysun-v06-enabled] > .joysun-app-actions {
     white-space: normal !important;
     font-size: clamp(10px, 3.1vw, 13px) !important;
   }
+  html body.landing > header.sitehead.joysun-app-header {
+    grid-template-columns: minmax(0, 1fr) auto !important;
+    grid-template-rows: auto !important;
+    padding: 10px clamp(9px, 3vw, 20px) !important;
+    gap: 6px !important;
+  }
+  html body.landing > header.sitehead.joysun-app-header > .joysun-app-actions {
+    grid-area: 1 / 2;
+    width: auto !important;
+  }
+  html body.landing > header.sitehead.joysun-app-header > .joysun-app-actions > button.enter {
+    flex: none;
+    min-height: 44px;
+    padding: 0 clamp(8px, 3vw, 16px) !important;
+    border-radius: 8px;
+    font-size: clamp(12px, 3.4vw, 14px) !important;
+    white-space: nowrap !important;
+  }
 }
 </style>
 <script>
@@ -454,6 +472,12 @@ function updateJoySunHeader(shadowStyles) {
   if (!current || !actions) return;
 
   for (const project of projects.children) project.hidden = project !== current;
+  // The E·BOOK landing page needs room for just one badge and one action.
+  if (current.dataset.id === 'ebook' && header.matches('body.landing > header.sitehead')) {
+    header.classList.remove('jsd-mobile-header');
+    row.classList.remove('jsd-mobile-row');
+    row.classList.add('ebook-identity');
+  }
   const style = document.createElement('style');
   style.textContent = shadowStyles;
   shadow.append(style);
@@ -462,7 +486,7 @@ function updateJoySunHeader(shadowStyles) {
   header.classList.add('joysun-app-header');
 }
 
-window.addEventListener('load', () => updateJoySunHeader(":host .jsd-row {\n  display: flex !important;\n  align-items: center !important;\n  flex-wrap: nowrap !important;\n  gap: clamp(8px, 1.4vw, 22px) !important;\n  width: auto !important;\n  height: auto !important;\n  min-height: 0 !important;\n  padding: 0 !important;\n}\n:host .jsd-row > .brand { flex: 0 0 auto; }\n:host .jsd-row > .tabs {\n  display: flex !important;\n  width: auto !important;\n  overflow: visible !important;\n}\n:host .jsd-row > .tabs > .tab[hidden] { display: none !important; }\n@media (max-width: 760px) {\n  :host .jsd-row > .brand { gap: 7px !important; padding-right: 8px !important; margin: 0 !important; }\n  :host .jsd-row > .brand .mark { width: 44px !important; height: 44px !important; flex: 0 0 44px; }\n  :host .jsd-row > .brand strong { font-size: clamp(12px, 4vw, 20px) !important; }\n  :host .jsd-row > .brand .brand-text > span { font-size: 11px !important; }\n  :host .jsd-row > .tabs > .tab { padding: 3px !important; min-width: 0 !important; white-space: normal !important; }\n  :host .jsd-row .tab .label b { font-size: 12px !important; }\n  :host .jsd-row .tab .label small { white-space: normal !important; font-size: 9px !important; }\n}\n"), {once: true});</script>
+window.addEventListener('load', () => updateJoySunHeader(":host .jsd-row {\n  display: flex !important;\n  align-items: center !important;\n  flex-wrap: nowrap !important;\n  gap: clamp(8px, 1.4vw, 22px) !important;\n  width: auto !important;\n  height: auto !important;\n  min-height: 0 !important;\n  padding: 0 !important;\n}\n:host .jsd-row > .brand { flex: 0 0 auto; }\n:host .jsd-row > .tabs {\n  display: flex !important;\n  width: auto !important;\n  overflow: visible !important;\n}\n:host .jsd-row > .tabs > .tab[hidden] { display: none !important; }\n@media (max-width: 760px) {\n  :host .jsd-row > .brand { gap: 7px !important; padding-right: 8px !important; margin: 0 !important; }\n  :host .jsd-row > .brand .mark { width: 44px !important; height: 44px !important; flex: 0 0 44px; }\n  :host .jsd-row > .brand strong { font-size: clamp(12px, 4vw, 20px) !important; }\n  :host .jsd-row > .brand .brand-text > span { font-size: 11px !important; }\n  :host .jsd-row > .tabs > .tab { padding: 3px !important; min-width: 0 !important; white-space: normal !important; }\n  :host .jsd-row .tab .label b { font-size: 12px !important; }\n  :host .jsd-row .tab .label small { white-space: normal !important; font-size: 9px !important; }\n  :host .ebook-identity { flex-direction: row; gap: clamp(6px, 2.5vw, 14px) !important; }\n  :host .ebook-identity > .brand { gap: clamp(4px, 1.5vw, 7px) !important; padding-right: 0 !important; }\n  :host .ebook-identity > .brand .mark {\n    width: clamp(32px, 10vw, 44px) !important;\n    height: auto !important;\n    flex-basis: auto;\n  }\n  :host .ebook-identity > .brand strong { font-size: clamp(12px, 3.9vw, 20px) !important; }\n  :host .ebook-identity > .tabs > .tab { padding: 6px 5px !important; gap: 4px; white-space: nowrap !important; }\n  :host .ebook-identity .tab .letters { width: 21px; height: 21px; font-size: 11px; }\n  :host .ebook-identity .tab .label small { white-space: nowrap !important; }\n}\n@media (max-width: 355px) {\n  :host .ebook-identity .tab .label small { display: none; }\n}\n"), {once: true});</script>
 <!-- JOYSUN PORTAL HEADER END -->
 </head><body class="landing" data-authenticated="{{ user.is_authenticated|yesno:'yes,no' }}" data-destination="{{ destination }}"><header class="sitehead"><a class="wordmark" href="/ebook/">E<span>·</span>BOOK<small>把表达，装订成册。</small></a><nav><button class="enter login-trigger">登录/注册</button></nav></header>
 <script id="joysun-v06-init">(function(){
@@ -2847,7 +2871,7 @@ var qrcode = function() {
   const next = params.get('next') || '';
   const readingReturn = /^\/ebook\/read\/[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\/#page=\d{1,8}$/i.test(next) ? next : '';
   const miniPath = '/ebook/api/miniapp-pc/';
-  let attempt;
+  let attempt, cancellingMini;
 
   function withReader(path) {
     return path + (readingReturn ? '?next=' + encodeURIComponent(readingReturn) : '');
@@ -2877,7 +2901,11 @@ var qrcode = function() {
       clearTimeout(attempt.timer);
       attempt.controller.abort();
       if (attempt.ticket) {
-        void request(miniPath + attempt.ticket.id + '/cancel/', {}).catch(() => {});
+        // Finish cancelling the old code before refreshing it on the same session.
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 5000);
+        cancellingMini = request(miniPath + attempt.ticket.id + '/cancel/', {}, controller.signal)
+          .catch(() => {}).finally(() => clearTimeout(timer));
       }
       attempt = null;
     }
@@ -3000,6 +3028,8 @@ var qrcode = function() {
   }
 
   async function miniLogin(active) {
+    if (cancellingMini) await cancellingMini;
+    if (active !== attempt) return;
     const ticket = await request(miniPath + 'start/', {}, active.controller.signal);
     if (active !== attempt) return;
     if (!ticket.payload) throw new Error('小程序二维码暂不可用。');

@@ -89,4 +89,22 @@ body > header.joysun-app-header[data-joysun-v06-enabled] > .joysun-app-actions {
     white-space: normal !important;
     font-size: clamp(10px, 3.1vw, 13px) !important;
   }
+  html body.landing > header.sitehead.joysun-app-header {
+    grid-template-columns: minmax(0, 1fr) auto !important;
+    grid-template-rows: auto !important;
+    padding: 10px clamp(9px, 3vw, 20px) !important;
+    gap: 6px !important;
+  }
+  html body.landing > header.sitehead.joysun-app-header > .joysun-app-actions {
+    grid-area: 1 / 2;
+    width: auto !important;
+  }
+  html body.landing > header.sitehead.joysun-app-header > .joysun-app-actions > button.enter {
+    flex: none;
+    min-height: 44px;
+    padding: 0 clamp(8px, 3vw, 16px) !important;
+    border-radius: 8px;
+    font-size: clamp(12px, 3.4vw, 14px) !important;
+    white-space: nowrap !important;
+  }
 }

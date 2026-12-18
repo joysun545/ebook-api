@@ -23,4 +23,18 @@
   :host .jsd-row > .tabs > .tab { padding: 3px !important; min-width: 0 !important; white-space: normal !important; }
   :host .jsd-row .tab .label b { font-size: 12px !important; }
   :host .jsd-row .tab .label small { white-space: normal !important; font-size: 9px !important; }
+  :host .ebook-identity { flex-direction: row; gap: clamp(6px, 2.5vw, 14px) !important; }
+  :host .ebook-identity > .brand { gap: clamp(4px, 1.5vw, 7px) !important; padding-right: 0 !important; }
+  :host .ebook-identity > .brand .mark {
+    width: clamp(32px, 10vw, 44px) !important;
+    height: auto !important;
+    flex-basis: auto;
+  }
+  :host .ebook-identity > .brand strong { font-size: clamp(12px, 3.9vw, 20px) !important; }
+  :host .ebook-identity > .tabs > .tab { padding: 6px 5px !important; gap: 4px; white-space: nowrap !important; }
+  :host .ebook-identity .tab .letters { width: 21px; height: 21px; font-size: 11px; }
+  :host .ebook-identity .tab .label small { white-space: nowrap !important; }
+}
+@media (max-width: 355px) {
+  :host .ebook-identity .tab .label small { display: none; }
 }

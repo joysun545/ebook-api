@@ -32,6 +32,12 @@ function updateJoySunHeader(shadowStyles) {
   if (!current || !actions) return;
 
   for (const project of projects.children) project.hidden = project !== current;
+  // The E·BOOK landing page needs room for just one badge and one action.
+  if (current.dataset.id === 'ebook' && header.matches('body.landing > header.sitehead')) {
+    header.classList.remove('jsd-mobile-header');
+    row.classList.remove('jsd-mobile-row');
+    row.classList.add('ebook-identity');
+  }
   const style = document.createElement('style');
   style.textContent = shadowStyles;
   shadow.append(style);

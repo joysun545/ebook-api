@@ -4,31 +4,49 @@
 <meta name="referrer" content="same-origin">
 <title>微信确认登录 · E·BOOK</title>
 <style>
-body{background:#f3f5ef;color:#203930;font:16px/1.6 system-ui;margin:20px}
-main{max-width:26rem;margin:10vh auto;padding:24px;background:white;border-radius:16px}
-h1{font-size:24px}small{letter-spacing:4px}strong{font:600 32px monospace;letter-spacing:4px}
-a,button{color:white;background:#285342;padding:13px;border-radius:10px;text-decoration:none;display:block;text-align:center;margin:16px 0}
-[hidden]{display:none}
+*{box-sizing:border-box}
+body{background:#f3f5ef;color:#203930;font:16px/1.6 system-ui;margin:16px}
+main{max-width:26rem;margin:clamp(12px,8vh,70px) auto;padding:clamp(18px,5vw,28px);background:white;border-radius:16px}
+h1{font-size:clamp(20px,5.5vw,24px);margin:.5em 0}small{letter-spacing:4px}
+strong{font:600 28px monospace;letter-spacing:4px}
+a,button{font:inherit;color:white;background:#285342;padding:12px;border:0;border-radius:10px;
+  text-decoration:none;display:block;text-align:center;width:100%;margin:14px 0;cursor:pointer}
+#again{background:#edf2eb;color:#285342}#info{margin-bottom:10px}
+#image{width:min(100%,232px);height:auto;display:block;margin:0 auto}
+details{color:#556a61;font-size:13px;overflow-wrap:anywhere}summary{cursor:pointer}
+[hidden]{display:none!important}
 </style></head>
-<body><main><small>E·BOOK</small><h1>用微信小程序确认登录</h1>
-<p>{{ reason }}</p>
+<body><main><small>E · BOOK</small><h1>用微信小程序确认登录</h1>
+{% if reason %}<p>{{ reason }}</p>{% endif %}
 <form>{% csrf_token %}<input type="hidden" name="next" value="{{ target }}"></form>
 <strong id="check"></strong><p id="info" role="status">正在准备微信登录…</p>
+<img id="image" alt="本次浏览器登录专用的 JSEBook 小程序码" hidden>
 <a id="open" hidden>打开微信小程序</a>
-<a id="again" hidden href="/ebook/wechat/website/start/">重新发起登录</a>
+<button id="useCode" type="button" hidden>改用小程序码</button>
+<a id="again" hidden href="/ebook/wechat/website/start/{% if target %}?next={{ target|urlencode:"" }}{% endif %}">重新发起登录</a>
+<details hidden><summary>查看微信接口状态</summary><span id="detail"></span></details>
 </main><script>
 const info=document.querySelector('#info'), launch=document.querySelector('#open');
+const form=document.querySelector('form'), image=document.querySelector('#image');
+const again=document.querySelector('#again'), useCode=document.querySelector('#useCode');
+const detail=document.querySelector('#detail'), check=document.querySelector('#check');
+const inWeChat=/MicroMessenger/i.test(navigator.userAgent);
 let path, busy=false, done=false, deadline;
 function clearPending(){try{sessionStorage.removeItem('ebookPhone')}catch{}}
-function fail(msg){
+function fail(msg,canUseCode=false){
   clearPending();
-  done=true; launch.hidden=true; info.textContent=msg;
-  document.querySelector('#again').hidden=false;
+  done=true; launch.hidden=image.hidden=true; check.textContent='';
+  info.textContent=canUseCode?'微信暂时无法直接打开小程序。你可以用小程序码确认登录。':msg;
+  useCode.hidden=!canUseCode;
+  detail.parentElement.hidden=!canUseCode;
+  detail.textContent=msg;
+  again.hidden=false;
 }
 async function call(url,opts={}){
-  const r=await fetch(url,{...opts,credentials:'same-origin',cache:'no-store',referrerPolicy:'same-origin'});
+  const r=await fetch(url,{...opts,credentials:'same-origin',cache:'no-store',referrerPolicy:'same-origin',redirect:'error'});
   const data=await r.json().catch(()=>({}));
-  if(!r.ok)throw new Error(data.error||'请允许本站使用 Cookie 后重新登录。');
+  if(!r.ok)throw Object.assign(new Error(data.error||'请允许本站使用 Cookie 后重新登录。'),
+    {canUseCode:data.canUseCode===true});
   return data;
 }
 async function poll(){
@@ -46,29 +64,51 @@ async function poll(){
     else fail(e.message);
   }finally{busy=false;}
 }
-async function begin(){
+function valid(data){
+  if(!data||!/^[a-f0-9]{32}$/.test(data.id)||data.check!==data.id.slice(-6).toUpperCase())return false;
+  if(data.image)return !data.url&&/^data:image\/(?:png|jpeg);base64,[a-zA-Z0-9+/]+=*$/.test(data.image);
+  return typeof data.url==='string'&&(
+    /^weixin:\/\/dl\/business\/\?t=[A-Za-z0-9_%=.~-]+$/.test(data.url)||
+    /^https:\/\/(?:wxaurl|wxmpurl)\.cn\/[A-Za-z0-9_.~-]+$/.test(data.url)||
+    data.url==='weixin://dl/business/?appid={{ mini_appid }}&path={{ confirm_page }}&query=ticket%3D'+data.id+'&env_version=release');
+}
+async function begin(code=false){
+  done=false;
+  useCode.hidden=again.hidden=detail.parentElement.hidden=true;
+  info.textContent=code?'正在获取小程序码…':'正在准备微信登录…';
   try{
     let saved;
     try{saved=JSON.parse(sessionStorage.getItem('ebookPhone'))}catch{}
-    const resume=saved && saved.deadline>Date.now() && /^[a-f0-9]{32}$/.test(saved.id)
-      && /^(weixin:\/\/dl\/business\/\?t=|https:\/\/wxaurl\.cn\/)/.test(saved.url);
-    const data=resume?saved:await call('/ebook/phone/start/',{method:'POST',body:new FormData(document.querySelector('form'))});
+    const body=new FormData(form);
+    if(code)body.set('mode','code');
+    const resume=!code&&valid(saved)&&saved.target===body.get('next')&&saved.deadline>Date.now();
+    const data=resume?saved:await call('/ebook/phone/start/',{method:'POST',body});
+    if(!resume&&data.redirect)return location.replace(data.redirect);
+    if(!valid(data))return fail('微信登录信息无效，请重试。');
     path='/ebook/phone/'+data.id+'/'; deadline=resume?saved.deadline:Date.now()+300000;
-    try{sessionStorage.setItem('ebookPhone',JSON.stringify({...data,deadline}))}catch{}
-    document.querySelector('#check').textContent=data.check;
-    info.textContent='请核对小程序中的标识。确认后切回此页，即可进入书架。5 分钟内有效。';
-    launch.href=data.url;launch.hidden=false;
-    setInterval(poll,2000);
-    for(const event of ['pageshow','focus'])window.addEventListener(event,poll);
-    document.addEventListener('visibilitychange',poll);
+    try{sessionStorage.setItem('ebookPhone',JSON.stringify({...data,deadline,target:body.get('next')}))}catch{}
     if(resume)await poll();
-    if(data.url.startsWith('weixin://')){
-      if(!resume && !/MicroMessenger/i.test(navigator.userAgent))location.assign(data.url);
+    if(done)return;
+    check.textContent=data.check;
+    if(data.image){
+      info.textContent='请截图，打开微信「扫一扫」从相册选择截图，核对标识并确认。切回此页后自动登录。5 分钟内有效，请勿转发。';
+      image.src=data.image;image.hidden=false;
     }else{
-      launch.target='_blank'; launch.rel='noopener';
+      info.textContent='请在小程序中核对标识并确认，切回此页后自动登录。5 分钟内有效。';
+      launch.href=data.url;launch.hidden=false;
+      if(data.url.startsWith('weixin://')){
+        if(!resume&&!inWeChat)location.assign(data.url);
+      }else{
+        launch.target='_blank'; launch.rel='noopener';
+      }
     }
-  }catch(e){fail(e.message);}
+  }catch(e){fail(e instanceof TypeError?'网络连接失败，请重试。':e.message,e.canUseCode);}
 }
 if(location.search.includes('code='))history.replaceState(null,'','/ebook/wechat/website/start/');
+useCode.addEventListener('click',()=>begin(true));
+again.addEventListener('click',clearPending);
+setInterval(poll,2000);
+for(const event of ['pageshow','focus'])window.addEventListener(event,poll);
+document.addEventListener('visibilitychange',poll);
 begin();
 </script></body></html>
