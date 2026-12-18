@@ -87,3 +87,20 @@ class WebsiteWechatTests(TestCase):
             else:
                 self.assertNotIn('_auth_user_id',client.session)
         self.assertEqual(get_user_model().objects.count(),1)
+
+    def test_phone_browser_does_not_show_desktop_qr(self):
+        route = reverse('ebook-website-wechat-start')
+        for ua in ('Android Mobile EdgA', 'iPhone Safari'):
+            response = self.client.get(route, {'next': 'https://example.org'}, HTTP_USER_AGENT=ua)
+            self.assertContains(response, '复制链接')
+            self.assertNotContains(response, 'example.org')
+        self.assertIn('/qrconnect?', self.client.get(route, HTTP_USER_AGENT='Windows NT').url)
+
+    @patch('books.website_wechat.service_credentials', return_value=('mp', 'secret'))
+    @patch('books.website_wechat.exchange', return_value=('phone', 'unmatched'))
+    def test_missing_web_union(self, exchange, service):
+        client = Client(HTTP_USER_AGENT='Android MicroMessenger')
+        state = self.authorize(client, 'ebook-website-wechat-start')
+        response = client.get(reverse('ebook-website-wechat-callback'), {'state':state,'code':'x'})
+        self.assertContains(response, 'M02', status_code=403)
+        self.assertNotIn('_auth_user_id',client.session)

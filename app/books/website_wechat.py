@@ -51,9 +51,13 @@ def service_credentials():
 
 def mobile(request):
     ua = request.headers.get('User-Agent', '').lower()
-    return ('micromessenger' in ua and ('android' in ua or 'iphone' in ua or 'ipad' in ua)
+    return ('micromessenger' in ua and re.search('android|iphone|ipad|ipod|harmonyos|mobile', ua)
             and 'miniprogram' not in ua and all(service_credentials())
             and service_credentials()[0] != credentials()[0] and enabled())
+
+
+def valid_reader(target):
+    return re.fullmatch(r'/ebook/read/[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}/#page=[0-9]{1,8}', target, re.I)
 
 
 def begin(request, *, bind_user=None, consent=False, resume=None):
@@ -63,7 +67,7 @@ def begin(request, *, bind_user=None, consent=False, resume=None):
         return message(request, '网站微信扫码尚未配置。请使用现有方式登录。', status=503)
     state = secrets.token_urlsafe(32)
     target = resume if resume is not None else request.GET.get('next', '')
-    if not re.fullmatch(r'/ebook/read/[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}/#page=[0-9]{1,8}', target, re.I):
+    if not valid_reader(target):
         target = ''
     request.session[SESSION_KEY] = {
         'state': state, 'appid': appid, 'expires': time.time() + STATE_LIFETIME,
@@ -81,6 +85,16 @@ def begin(request, *, bind_user=None, consent=False, resume=None):
 @never_cache
 @require_GET
 def start(request):
+    ua = request.headers.get('User-Agent', '').lower()
+    if re.search('android|iphone|ipad|ipod|harmonyos|mobile', ua) and 'miniprogram' not in ua:
+        if 'micromessenger' not in ua:
+            link = 'https://ebook.joysundigitech.com/ebook/'
+            target = request.GET.get('next', '')
+            if valid_reader(target):
+                link += '?login=1&' + urlencode({'next': target})
+            return render(request, 'website_wechat_result.html', {'wechat_link': link})
+        if not mobile(request):
+            return message(request, '服务号登录暂不可用，请联系管理员。', status=503, back='/ebook/')
     return begin(request)
 
 
@@ -187,7 +201,13 @@ def callback(request):
     if mp and not identity:
         if not union and not pending['consent']:
             return begin(request, consent=True, resume=pending['next'])
-        return message(request, '未匹配到原书架。请先用同一微信在电脑端重新扫码登录 E·BOOK，再返回微信重试。未创建新账号。', status=403)
+        if not union:
+            reason = 'M01 · 服务号未返回 UnionID。请确认服务号已绑定到网站应用所在的微信开放平台账号。'
+        elif not WebsiteWechatIdentity.objects.filter(appid=credentials()[0], union_key__isnull=False).exists():
+            reason = 'M02 · 网站尚未记录跨端身份。请用电脑无痕窗口打开 E·BOOK，用此微信重新扫码登录原书架。'
+        else:
+            reason = 'M03 · 未匹配到同一微信的有效绑定。请用此微信在电脑重新扫码，确认原书架，并检查两端是否绑定在同一开放平台账号下。'
+        return message(request, reason + ' 未创建新账号。', status=403)
     if identity is None:
         return message(request, '该微信尚未绑定 E·BOOK 账号。请用 E·BOOK 小程序扫码登录原账号，再到个人中心绑定网站微信。',
                        status=403, back='/ebook/?login=miniapp')
