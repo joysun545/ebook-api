@@ -69,15 +69,17 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   function openWechat(url, target, compat = false) {
-    let destination = url;
+    const probe = wxState?.probe;
+    const base = probe ? url + '?shareprobe=' + probe : url;
+    let destination = base;
     try {
       if (new URL(url).origin !== location.origin) throw Error();
       sessionStorage.setItem(intentKey, JSON.stringify({url,target,compatibility:compat,until:Date.now()+60000}));
     } catch {
       destination += '#' + target + (compat ? '-compat' : '');
     }
-    if (url === location.href.split('#')[0]) {
-      if (destination !== url) location.hash = destination.split('#')[1];
+    if (base === location.href.split('#')[0]) {
+      if (destination !== base) location.hash = destination.split('#')[1];
       location.reload();
     } else location.assign(destination);
   }
@@ -101,7 +103,9 @@ document.addEventListener('DOMContentLoaded', () => {
       return message('正在设置微信分享卡片，请稍候…');
     }
     const status = compatibility ? '已启用兼容模式。' : '微信已接收分享资料。';
-    message(status + '请点右上角“…”选择“' + action + '”，发送前核对预览。');
+    const group = target === 'friend' && wxState.probe
+      ? (wxState.probe === 'small' ? 'B 组 · 小封面。' : 'A 组 · 原封面。') : '';
+    message(group + status + '请点右上角“…”选择“' + action + '”，发送前核对预览。');
   }
 
   function fitReport() {
@@ -121,7 +125,9 @@ document.addEventListener('DOMContentLoaded', () => {
       location.host + (location.search ? ' · 签名含查询参数' : ' · 无查询参数'),
       '卡片与阅读页 ' + (matches == null ? '未比对' : matches ? '一致' : '不一致'),
       '书名 ' + (published.title?.length || 0) + ' 字 · 简介 ' + (published.description?.length || 0) + ' 字',
-      '封面 ' + detail('image'),
+      (state.probe ? '网页预览封面 ' : '封面 ') + detail('image'),
+      ...(state.probe ? ['好友测试 · 目标 ?wxcard=1 · ' +
+        (state.probe === 'small' ? '小封面 300 × 300' : '原封面 600 × 600')] : []),
       'JS-SDK ' + detail('sdk'),
       '签名 ' + detail('sign'),
       'wx.config ' + detail('config'),
@@ -261,7 +267,7 @@ document.addEventListener('DOMContentLoaded', () => {
     qr.scrollIntoView({block:'nearest'});
   }
   codeButton.onclick = showCode;
-  if (intent) {
+  if (intent || wxState?.probe) {
     input.value = location.origin + location.pathname;
     dialog.showModal();
   }

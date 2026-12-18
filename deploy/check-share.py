@@ -73,7 +73,7 @@ def request(label, url, mime):
     return body
 
 
-def check_card(reader, api):
+def check_card(reader, api, probes=False):
     card = request('画册卡片', api + 'card/', b'application/json')
     for name in ('title', 'description', 'url', 'image'):
         if not isinstance(card.get(name), str) or not card[name].strip():
@@ -97,6 +97,20 @@ def check_card(reader, api):
     if not jpeg.startswith(b'\xff\xd8\xff') or not jpeg.endswith(b'\xff\xd9'):
         raise CheckError('封面 JPEG 文件头或结束标记异常')
     print(f'PASS 公开阅读页与分享卡片一致，匿名访问 JPEG 封面成功（{len(jpeg)} 字节）')
+    if probes:
+        if '?wxcard=1' not in html or '?wxcover=' not in html:
+            raise CheckError('线上模板未包含好友分享对照功能')
+        for mode, label in [('full', '原图'), ('small', '小图')]:
+            thumbnail = request(label, card['image'] + '?wxcover=' + mode, b'image/jpeg')
+            if not thumbnail.startswith(b'\xff\xd8\xff') or not thumbnail.endswith(b'\xff\xd9'):
+                raise CheckError(label + ' JPEG 标记异常')
+            if mode == 'full' and thumbnail != jpeg:
+                raise CheckError('原图组与默认封面内容不一致')
+            if mode == 'small' and (thumbnail == jpeg or len(thumbnail) >= 30 * 1024):
+                raise CheckError('小图组未替换封面或超过对照目标')
+            url = reader + '?shareprobe=' + mode
+            check_signature(url, api)
+            print(f'PASS 好友{label}组 {len(thumbnail)} 字节  {url}')
 
 
 def check_signature(reader, api):
@@ -110,14 +124,14 @@ def check_signature(reader, api):
     print(f"PASS 微信签名 HTTP 200，响应字段检查通过，服务号 AppID 尾号 {data['appId'][-4:]}。")
 
 
-def main(book):
+def main(book, probes=False):
     key = str(UUID(book)) if book else str(UUID(int=0))
     reader = ROOT + f'read/{key}/'
     api = ROOT + f'api/read/{key}/'
     errors = []
     if book:
         try:
-            check_card(reader, api)
+            check_card(reader, api, probes)
         except CheckError as error:
             errors.append(str(error))
     else:
@@ -133,7 +147,9 @@ def main(book):
 
 if __name__ == '__main__':
     try:
-        main(sys.argv[1] if len(sys.argv) > 1 else '')
+        if len(sys.argv) > 2 and sys.argv[2:] != ['--probe']:
+            sys.exit('用法  python3 deploy/check-share.py [画册UUID [--probe]]')
+        main(sys.argv[1] if len(sys.argv) > 1 else '', len(sys.argv) == 3)
     except CheckError as error:
         sys.exit(str(error))
     except (ValueError, OSError):

@@ -5,7 +5,11 @@ function configureWechatShare(key, card, compatibility, cover, render) {
   const apis = compatibility
     ? {friend:'onMenuShareAppMessage', timeline:'onMenuShareTimeline'}
     : {friend:'updateAppMessageShareData', timeline:'updateTimelineShareData'};
-  const state = {apis, compatibility};
+  // Only the SDK gets these fixed test markers. Keep the canonical URL, page
+  // preview, poster and normal shares untouched. Never forward arbitrary input.
+  const modes = new URLSearchParams(location.search).getAll('shareprobe');
+  const probe = modes.length === 1 && ['full', 'small'].includes(modes[0]) ? modes[0] : undefined;
+  const state = {apis, compatibility, probe};
   const timers = {};
   const settled = name => state[name] && state[name].status !== 'pending';
 
@@ -75,6 +79,10 @@ function configureWechatShare(key, card, compatibility, cover, render) {
   function bind(wx, target) {
     const name = apis[target];
     const data = {title:card.title, link:card.url, imgUrl:card.image};
+    if (probe && target === 'friend') {
+      data.link += '?wxcard=1';
+      data.imgUrl += '?wxcover=' + probe;
+    }
     if (target === 'friend') data.desc = card.description;
     if (typeof wx[name] !== 'function') return record(target, 'failed', '客户端缺少该接口');
     // The modern API acknowledges metadata. Legacy callbacks happen only

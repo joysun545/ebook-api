@@ -55,15 +55,21 @@ def card(request, key):
         return no_store(JsonResponse({'error': error.message}, status=error.status))
 
 
-def letterbox(source):
+def letterbox(source, *, small=False):
     with Image.open(source) as original:
         cover = ImageOps.exif_transpose(original).convert('RGBA')
     cover.thumbnail((SIZE - 2 * INSET, SIZE - 2 * INSET), Image.Resampling.LANCZOS)
     canvas = Image.new('RGB', (SIZE, SIZE), 'white')
     offset = ((SIZE - cover.width) // 2, (SIZE - cover.height) // 2)
     canvas.paste(cover, offset, cover.getchannel('A'))
-    output = BytesIO()
-    canvas.save(output, 'JPEG', quality=90, optimize=True)
+    if small:
+        canvas = canvas.resize((300, 300), Image.Resampling.LANCZOS)
+    # Experiment target only, not a documented WeChat file size limit.
+    for quality in ((80, 60, 35, 15, 6) if small else (90,)):
+        output = BytesIO()
+        canvas.save(output, 'JPEG', quality=quality, optimize=True)
+        if output.tell() < 30 * 1024:
+            break
     return output.getvalue()
 
 
@@ -81,7 +87,7 @@ def cover(request, key, asset_id):
         return no_store(HttpResponse(status=404))
     try:
         with asset.image.open('rb') as source:
-            image = letterbox(source)
+            image = letterbox(source, small=request.GET.get('wxcover') == 'small')
     except (OSError, ValueError, Image.DecompressionBombError) as error:
         raise Http404('封面图片不可用') from error
     return no_store(HttpResponse(image, content_type='image/jpeg'))

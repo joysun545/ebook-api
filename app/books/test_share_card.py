@@ -97,7 +97,16 @@ class ShareCardTests(SimpleTestCase):
                 self.assertEqual((cover.format, cover.size), ('JPEG', (600, 600)))
                 self.assertGreater(cover.getpixel((300, 300))[0], 245)
                 self.assertLess(cover.getpixel((300, 300))[1], 10)
+        self.assertEqual(self.client.get(URL + 'cover/' + KEY + '.jpg?wxcover=full', secure=True).content,
+                         response.content)
+        small = self.client.get(URL + 'cover/' + KEY + '.jpg?wxcover=small', secure=True)
+        self.assertEqual(small['Content-Type'], 'image/jpeg')
+        self.assertLess(len(small.content), 30 * 1024)
+        with Image.open(BytesIO(small.content)) as cover:
+            self.assertEqual((cover.format, cover.size), ('JPEG', (300, 300)))
+            self.assertGreater(cover.getpixel((150, 150))[0], 245)
         lookup.return_value.published = {'pages': [{'asset': 'changed'}]}
+        self.assertEqual(self.client.get(URL + 'cover/' + KEY + '.jpg?wxcover=small', secure=True).status_code, 404)
         self.assertEqual(self.client.get(URL + 'cover/' + KEY + '.jpg', secure=True).status_code, 404)
 
     @patch('books.wechat_share.service_credentials', return_value=('wxapp', 'secret'))

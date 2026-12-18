@@ -10,7 +10,7 @@ const url = 'https://example.test/ebook/read/' + key + '/';
 const card = {url, image:url + 'cover/' + key + '.jpg', title:'实际画册', description:'已发布的简介'};
 const signature = {nonceStr:'private-nonce', appId:'wx12345678', timestamp:1234, signature:'a'.repeat(40)};
 
-async function run({reject = false, legacy = false, response = signature} = {}) {
+async function run({reject = false, legacy = false, response = signature, query = '?from=chat&title=a%20b'} = {}) {
   const cover = {naturalWidth:600, naturalHeight:600};
   const calls = {}, timers = new Map();
   let state, request, ready, error;
@@ -30,7 +30,7 @@ async function run({reject = false, legacy = false, response = signature} = {}) 
     checkJsApi(data) { calls.check = data; },
   };
   const context = {
-    window:{wx}, location:new URL(url + '?from=chat&title=a%20b#page=2'),
+    window:{wx}, URLSearchParams, location:new URL(url + query + '#page=2'),
     setTimeout(fn, ms) { timers.set(fn, ms); return fn; },
     clearTimeout(fn) { timers.delete(fn); },
     async fetch(path) {
@@ -61,6 +61,36 @@ test('sign the exact document, send the published link and independent channel m
   assert.equal(state.friend.status, 'ok');
   assert.equal(state.timeline.detail, 'permission denied');
   assert.doesNotMatch(JSON.stringify(state), /private-nonce|aaaaaaa/);
+});
+
+test('only a selected friend probe tags the link and thumbnail, never the signed page or canonical card', async () => {
+  for (const legacy of [false, true]) {
+    for (const variant of ['full', 'small', '1', 'fullx', 'small%26token', '']) {
+      const query = '?from=message&shareprobe=' + variant + '&extra=private';
+      const {request, calls, state} = await run({legacy, query});
+      const data = legacy ? calls.oldFriend : calls.friend;
+      const timeline = legacy ? calls.oldTimeline : calls.timeline;
+      const active = ['full','small'].includes(variant);
+      assert.equal(state.probe, active ? variant : undefined);
+      assert.equal(request.searchParams.get('url'), url + query);
+      assert.equal(data.link, url + (active ? '?wxcard=1' : ''));
+      assert.equal(data.imgUrl, card.image + (active ? '?wxcover=' + variant : ''));
+      assert.equal(data.title, card.title);
+      assert.equal(data.desc, card.description);
+      assert.equal(timeline.link, url);
+      assert.equal(timeline.imgUrl, card.image);
+    }
+  }
+});
+
+test('nested, ambiguous and received links keep the default share and cover', async () => {
+  for (const query of ['?next=https://example.test/?shareprobe=full', '?wxcard=1',
+                       '?shareprobe=small&shareprobe=full', '?shareprobe=full&shareprobe=']) {
+    const {state, calls} = await run({query});
+    assert.equal(state.probe, undefined);
+    assert.equal(calls.friend.link, url);
+    assert.equal(calls.friend.imgUrl, card.image);
+  }
 });
 
 test('failed config cannot be overwritten by ready or a successful update', async () => {
