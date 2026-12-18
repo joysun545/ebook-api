@@ -110,7 +110,8 @@ def exchange(appid, secret, code):
     if not isinstance(openid, str) or not 0 < len(openid) <= 128:
         return None
     union = result.get('unionid')
-    if not union and result.get('access_token') and result.get('scope') in ('snsapi_userinfo', 'snsapi_login'):
+    if not union and result.get('access_token') and (
+            appid == credentials()[0] or 'snsapi_userinfo' in str(result.get('scope', '')).split(',')):
         try:
             info = requests.get('https://api.weixin.qq.com/sns/userinfo', params={
                 'access_token': result['access_token'], 'openid': openid,
@@ -145,6 +146,8 @@ def resolve(appid, openid, union, mp):
             row.save(update_fields=['service_key'])
     else:
         row = rows.filter(openid=openid).first()
+        if row and uid and row.union_key and row.union_key != uid:
+            raise IntegrityError('Website identity mismatch')
         if row and uid and not row.union_key and row.user.is_active:
             row.union_key = uid
             row.save(update_fields=['union_key'])
