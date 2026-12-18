@@ -318,3 +318,13 @@ html.ebook-fullscreen-scene #reader::backdrop {
   .ebook-standard-web #reader .readerfooter { padding-inline: 4px; gap: 4px; }
   .ebook-standard-web #reader .readerfooter button { padding-inline: 5px; }
 }
+
+#shareDialog { box-sizing:border-box; width:min(440px,calc(100vw - 32px)); max-height:88dvh; overflow:auto; }
+#shareDialog #webShareChannels:not([hidden]) { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
+#webShareChannels [hidden] { display:none!important; }
+#webShareChannels > :is(button,a) { display:flex; align-items:center; justify-content:center; min-height:44px; padding:6px; margin:0; font-size:14px; }
+#shareHint, #shareQr, #cardPreview { grid-column:1/-1; margin:0; }
+#cardPreview { display:flex; align-items:center; gap:12px; padding:12px; background:#f3f6f1; border-radius:12px; overflow-wrap:anywhere; }
+#cardPreview img { width:68px; height:80px; object-fit:contain; }
+#cardPreview p, #shareHint { font-size:14px; line-height:1.5; margin:4px 0; }
+#shareQr img { margin:auto; }

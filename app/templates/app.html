@@ -1,5 +1,8 @@
-{% load static %}<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="same-origin"><title>{% if share_preview %}{{ share_preview.title }} · E·BOOK{% else %}E·BOOK · 企业画册{% endif %}</title><link rel="stylesheet" href="{% static 'ebook/app.css' %}?v=030"><link rel="stylesheet" href="{% static 'ebook/identity.css' %}?v=040"><link rel="stylesheet" href="{% static 'ebook/design.css' %}?v=ER1"><link rel="stylesheet" href="{% static 'ebook/book-reader.css' %}?v=BF1&turn=closed1"><!-- EBOOK SHARE META BEGIN -->
+{% load static %}<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="same-origin"><title>{% if share_preview %}{{ share_preview.title }} · E·BOOK{% else %}E·BOOK · 企业画册{% endif %}</title><link rel="stylesheet" href="{% static 'ebook/app.css' %}?v=030"><link rel="stylesheet" href="{% static 'ebook/identity.css' %}?v=040"><link rel="stylesheet" href="{% static 'ebook/design.css' %}?v=ER1"><link rel="stylesheet" href="{% static 'ebook/book-reader.css' %}?v=BF1&turn=closed1&assets=share1"><!-- EBOOK SHARE META BEGIN -->
 {% if share_preview %}
+<meta name="description" content="{{ share_preview.description }}">
+<meta property="og:description" content="{{ share_preview.description }}">
+<meta name="twitter:description" content="{{ share_preview.description }}">
 <link rel="canonical" href="{{ share_preview.url }}">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="E·BOOK 企业画册">
@@ -339,6 +342,16 @@ html.ebook-fullscreen-scene #reader::backdrop {
   .ebook-standard-web #reader .readerfooter { padding-inline: 4px; gap: 4px; }
   .ebook-standard-web #reader .readerfooter button { padding-inline: 5px; }
 }
+
+#shareDialog { box-sizing:border-box; width:min(440px,calc(100vw - 32px)); max-height:88dvh; overflow:auto; }
+#shareDialog #webShareChannels:not([hidden]) { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
+#webShareChannels [hidden] { display:none!important; }
+#webShareChannels > :is(button,a) { display:flex; align-items:center; justify-content:center; min-height:44px; padding:6px; margin:0; font-size:14px; }
+#shareHint, #shareQr, #cardPreview { grid-column:1/-1; margin:0; }
+#cardPreview { display:flex; align-items:center; gap:12px; padding:12px; background:#f3f6f1; border-radius:12px; overflow-wrap:anywhere; }
+#cardPreview img { width:68px; height:80px; object-fit:contain; }
+#cardPreview p, #shareHint { font-size:14px; line-height:1.5; margin:4px 0; }
+#shareQr img { margin:auto; }
 </style>
 <script>
 const ebookShareQr = (() => {
@@ -2952,33 +2965,11 @@ document.addEventListener('DOMContentLoaded', () => {
   new MutationObserver(syncReaderShare).observe(reader, {attributes: true, attributeFilter: ['hidden']});
   syncReaderShare();
 
-  const signIn = document.getElementById('readerShareSignIn');
-  button.addEventListener('click', async () => {
+  button.addEventListener('click', () => {
     const key = currentShareKey();
     if (!key) return;
-    const readPath = '/ebook/read/' + key + '/';
-    button.disabled = true;
-    try {
-      const csrf = document.cookie.split('; ').find(value => value.startsWith('ebook_csrf='));
-      const response = await fetch(`/ebook/api/read/${key}/share/`, {
-        method: 'POST',
-        headers: csrf ? {'X-CSRFToken': decodeURIComponent(csrf.slice('ebook_csrf='.length))} : {},
-      });
-      if (response.status === 401) {
-        const returnTo = readPath + '#page=' + readIndex;
-        signIn.querySelector('a').href = '/ebook/?login=1&next=' + encodeURIComponent(returnTo);
-        signIn.showModal();
-        return;
-      }
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.error || '暂时无法分享，请稍后重试');
-      input.value = new URL(result.url, location.origin).href;
-      dialog.showModal();
-    } catch (error) {
-      toast(error instanceof SyntaxError ? '暂时无法分享，请稍后重试' : error.message);
-    } finally {
-      button.disabled = false;
-    }
+    input.value = location.origin + '/ebook/read/' + key + '/';
+    dialog.showModal();
   });
 
   if (embedded) {
@@ -2986,38 +2977,144 @@ document.addEventListener('DOMContentLoaded', () => {
     return;
   }
 
-  function shareData() {
-    return {title: reader.hidden ? 'E·BOOK 企业画册' : readData?.title || 'E·BOOK 企业画册', url: input.value};
+  const wechat = /MicroMessenger/i.test(navigator.userAgent);
+  const hint = document.getElementById('shareHint');
+  const preview = document.getElementById('cardPreview');
+  const friend = document.getElementById('shareToWeChat');
+  const timeline = document.getElementById('shareTimeline');
+  let card, generation = 0;
+  let sdkState = 'loading';
+
+  function message(text) {
+    hint.textContent = text;
+    hint.hidden = !text;
   }
 
-  function updateChannels() {
-    const {title, url} = shareData();
-    apps.hidden = typeof navigator.share !== 'function' || Boolean(navigator.canShare && !navigator.canShare({title, url}));
-    email.href = 'mailto:?subject=' + encodeURIComponent(title) + '&body=' + encodeURIComponent(url);
-    qr.hidden = true;
+  function guide(target) {
+    const action = target === 'timeline' ? '分享到朋友圈' : '发送给朋友';
+    const status = sdkState === 'ready' ? '' : sdkState === 'loading'
+      ? '正在配置微信卡片…' : '微信卡片配置未完成，可复制链接分享。';
+    message(status + '点击微信右上角“…”选择“' + action + '”。');
   }
 
-  new MutationObserver(() => { if (dialog.open) updateChannels(); })
-    .observe(dialog, {attributes: true, attributeFilter: ['open']});
-  apps.addEventListener('click', async () => {
-    try { await navigator.share(shareData()); }
-    catch (error) {
-      if (error.name !== 'AbortError') toast('暂时无法打开系统分享，可复制链接或使用微信扫码。');
+  // Configure only the public document. A studio URL must never become the shared link.
+  async function configure() {
+    const meta = name => document.querySelector('meta[property="og:' + name + '"]')?.content;
+    if (!wechat || !publicKey || !meta('url')) return;
+    function update(state) {
+      sdkState = state;
+      if (dialog.open && hint.dataset.target) guide(hint.dataset.target);
     }
-  });
-  document.getElementById('shareToWeChat').addEventListener('click', () => {
+    try {
+      const url = location.href.split('#')[0];
+      const script = new Promise((resolve, reject) => {
+        if (window.wx?.config) return resolve();
+        const tag = document.createElement('script');
+        tag.src = 'https://res.wx.qq.com/open/js/jweixin-1.6.0.js';
+        tag.onload = resolve;
+        tag.onerror = reject;
+        document.head.appendChild(tag);
+      });
+      const [response] = await Promise.all([
+        fetch('/ebook/api/read/' + publicKey + '/signature/?url=' + encodeURIComponent(url)),
+        script,
+      ]);
+      if (!response.ok) throw Error();
+      const config = await response.json();
+      const wx = window.wx;
+      wx.error(() => update('failed'));
+      wx.ready(() => {
+        const data = {title:meta('title'), link:meta('url'), imgUrl:meta('image')};
+        let pending = 2;
+        const success = () => { if (!--pending) update('ready'); };
+        const fail = () => update('failed');
+        try {
+          wx.updateAppMessageShareData({...data, desc:meta('description'), success, fail});
+          wx.updateTimelineShareData({...data, success, fail});
+        } catch { fail(); }
+      });
+      wx.config({...config, debug:false, jsApiList:['updateAppMessageShareData','updateTimelineShareData']});
+    } catch { update('failed'); }
+  }
+
+  function payload() {
+    return {title:card.title, text:card.description, url:card.url};
+  }
+
+  async function refresh() {
+    const id = ++generation;
+    if (!dialog.open) return;
+    card = null;
+    qr.hidden = apps.hidden = email.hidden = true;
+    friend.disabled = timeline.disabled = true;
+    preview.hidden = true;
+    hint.dataset.target = '';
+    message('正在读取已发布画册…');
+    const key = new URL(input.value).pathname.split('/')[3];
+    try {
+      const response = await fetch('/ebook/api/read/' + key + '/card/', {cache:'no-store'});
+      if (!response.ok) throw Error();
+      const data = await response.json();
+      if (id !== generation) return;
+      card = data;
+      input.value = data.url;
+      preview.querySelector('strong').textContent = data.title;
+      preview.querySelector('p').textContent = data.description;
+      const cover = preview.querySelector('img');
+      cover.hidden = !data.image;
+      if (data.image) cover.src = data.image;
+      preview.hidden = email.hidden = false;
+      friend.disabled = timeline.disabled = false;
+      email.href = 'mailto:?subject=' + encodeURIComponent(data.title) + '&body=' +
+        encodeURIComponent(data.description + '\n' + data.url);
+      apps.hidden = !navigator.share || Boolean(navigator.canShare && !navigator.canShare(payload()));
+      message('');
+      if (wechat && publicKey && ['#friend','#timeline'].includes(location.hash)) {
+        hint.dataset.target = location.hash.slice(1);
+        guide(hint.dataset.target);
+      }
+    } catch {
+      if (id === generation) message('无法获取分享卡片，请检查画册是否仍在发布中。');
+    }
+  }
+  new MutationObserver(refresh).observe(dialog, {attributes:true, attributeFilter:['open']});
+
+  async function send(target) {
+    if (!card) return;
+    if (target && wechat) {
+      if (!publicKey) return location.assign(card.url + '#' + target);
+      hint.dataset.target = target;
+      guide(target);
+      return;
+    }
+    if (!apps.hidden) {
+      try { await navigator.share(payload()); return; }
+      catch (error) { if (error.name === 'AbortError') return; }
+    }
+    message('当前浏览器无法直接分享，请复制链接到微信，或用微信扫描下方二维码。');
+    if (qr.hidden) showCode();
+  }
+  apps.onclick = () => send();
+  friend.onclick = () => send('friend');
+  timeline.onclick = () => send('timeline');
+  function showCode() {
     if (!qr.hidden) { qr.hidden = true; return; }
     const code = ebookShareQr(0, 'M');
     code.addData(input.value);
     code.make();
-    const svg = code.createSvgTag(4, 12);
     const image = new Image();
     image.alt = '画册分享二维码';
-    image.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+    image.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(code.createSvgTag(4,12));
     document.getElementById('shareQrImage').replaceChildren(image);
     qr.hidden = false;
-  });
-}, {once: true});
+  }
+  document.getElementById('shareCode').onclick = showCode;
+  configure();
+  if (wechat && publicKey && ['#friend','#timeline'].includes(location.hash)) {
+    input.value = location.origin + location.pathname;
+    dialog.showModal();
+  }
+}, {once:true});
 </script>
 <!-- EBOOK STUDIO END -->
 </head><body>
@@ -3040,6 +3137,14 @@ document.addEventListener('DOMContentLoaded', () => {
   </div>
   <div id="cards" class="cards" role="region" aria-label="画册列表" tabindex="0"></div>
 </main>
-<main id="editor" hidden><div class="editbar"><button id="back">← 书架</button><input id="title" maxlength="100" aria-label="书名"><span id="saveState">已保存</span><button id="preview">预览</button><button class="primary" id="publish">发布 / 更新</button><button id="share">分享</button><button id="unpublish">撤销发布</button><button type="button" id="mobileEditorSettings" hidden>整书设置</button></div><div class="workspace"><aside class="pagelist"><label class="button primary">＋ 导入文件<input id="upload" type="file" accept="image/jpeg,image/png,image/webp,.pdf,.ppt,.pptx,.zip" multiple hidden></label><p class="muted">图片、PDF、PPT/PPTX 或图片 ZIP · 自动分页</p><div id="pages"></div></aside><section class="canvasarea"><div id="pageCanvas"></div><div id="emptyCanvas" class="empty">导入图片或文档<br><small>开始创作你的电子书</small></div></section><aside class="properties"><h3>整书设置</h3><button id="bindingSettings" class="bf-rule-button">成书规则 / 封二封三留白</button><section id="designBackground"><label>背景图</label><div id="bgSelected" class="muted">未使用背景</div><div class="actions"><button id="chooseBackground">素材库 / 上传</button><button id="clearBackground">不使用</button></div><div id="bgOptions" hidden><label>背景模式<select id="bgMode"><option value="fixed">固定背景</option><option value="gradient">按页序渐变</option></select></label><label>背景范围<select id="bgScope"><option value="scene">阅读环境</option><option value="page">纸张内部</option><option value="both">环境与纸张</option></select></label><label>书页内边距（0—15%）<input id="bgPadding" type="number" min="0" max="15" step="1"></label><div id="gradientOptions" hidden><p class="muted">固定纹理，颜色按物理页序平滑变化。跨页计2页，正文图片不染色。自定义图片使用轻量色罩。</p><label>自定义图片色罩强度<input id="bgTint" type="range" min="0" max="65" step="1"></label><div id="gradientStops"></div><button id="addColorStop">＋ 渐变节点</button></div></div></section><label>风格色系<select id="theme"><option value="ivory">象牙白 · 画廊</option><option value="night">深夜 · 黑金</option><option value="sage">鼠尾草 · 自然</option><option value="rose">蔷薇 · 柔和</option><option value="ocean">海蓝 · 清透</option><option value="gold">暖金 · 典藏</option></select></label><label>页面比例<select id="ratio"><option value="3:4">3:4 竖版</option><option value="4:3">4:3 横版</option><option value="1:1">1:1 方形</option><option value="9:16">9:16 长页</option><option value="16:9">16:9 横版</option><option value="2:3">2:3 竖版</option><option value="3:2">3:2 横版</option><option value="custom">自定义比例 / 按规格换算</option></select></label><div id="customRatio" hidden><div class="ratioInputs"><input id="ratioWidth" type="number" min="0.0001" step="any" placeholder="宽"><span>:</span><input id="ratioHeight" type="number" min="0.0001" step="any" placeholder="高"><select id="ratioUnit"><option>比例</option><option>mm</option><option>cm</option><option>px</option></select></div><button id="applyRatio">换算并应用</button><p id="ratioResult" class="muted"></p><small>宽高必须同单位。例如210×297 mm → 70:99。这里保存比例，不固定像素。</small></div><label>翻页效果<select id="effect"><option value="slide">平滑滑动</option><option value="fade">淡入淡出</option><option value="book">立体硬页翻转</option><option value="lift">纸页掀起</option><option value="none">直接切换</option></select></label><hr><div id="pageSettings"><h3>当前页面</h3><label>目录标题<input id="pageTitle" maxlength="100" placeholder="填写后自动进入目录"></label><label class="check"><input id="spread" type="checkbox"> 指定跨页（计2页）</label><label>图片呈现<select id="fit"><option value="cover">满幅铺满（可裁切）</option><option value="contain">完整显示（不裁切）</option></select></label><label>水平裁切位置<input id="focalX" type="range" min="0" max="100"></label><label>垂直裁切位置<input id="focalY" type="range" min="0" max="100"></label><div class="actions"><button id="up">↑ 前移</button><button id="down">↓ 后移</button><button class="danger" id="deletePage">删除页</button></div><p class="muted">跨页在手机竖屏保持完整，可放大查看。</p></div></aside></div><dialog id="mobileEditorPanel"><button type="button" id="mobileEditorClose">返回画布</button></dialog></main>
+<main id="editor" hidden><div class="editbar"><button id="back">← 书架</button><input id="title" maxlength="100" aria-label="书名"><span id="saveState">已保存</span><button id="preview">预览</button><button class="primary" id="publish">发布 / 更新</button><button id="share">分享</button><button id="unpublish">撤销发布</button><button type="button" id="mobileEditorSettings" hidden>整书设置</button></div><div class="workspace"><aside class="pagelist"><label class="button primary">＋ 导入文件<input id="upload" type="file" accept="image/jpeg,image/png,image/webp,.pdf,.ppt,.pptx,.zip" multiple hidden></label><p class="muted">图片、PDF、PPT/PPTX 或图片 ZIP · 自动分页</p><div id="pages"></div></aside><section class="canvasarea"><div id="pageCanvas"></div><div id="emptyCanvas" class="empty">导入图片或文档<br><small>开始创作你的电子书</small></div></section><aside class="properties"><h3>整书设置</h3><button id="bindingSettings" class="bf-rule-button">成书规则 / 封二封三留白</button><section id="designBackground"><label>背景图</label><div id="bgSelected" class="muted">未使用背景</div><div class="actions"><button id="chooseBackground">素材库 / 上传</button><button id="clearBackground">不使用</button></div><div id="bgOptions" hidden><label>背景模式<select id="bgMode"><option value="fixed">固定背景</option><option value="gradient">按页序渐变</option></select></label><label>背景范围<select id="bgScope"><option value="scene">阅读环境</option><option value="page">纸张内部</option><option value="both">环境与纸张</option></select></label><label>书页内边距（0—15%）<input id="bgPadding" type="number" min="0" max="15" step="1"></label><div id="gradientOptions" hidden><p class="muted">固定纹理，颜色按物理页序平滑变化。跨页计2页，正文图片不染色。自定义图片使用轻量色罩。</p><label>自定义图片色罩强度<input id="bgTint" type="range" min="0" max="65" step="1"></label><div id="gradientStops"></div><button id="addColorStop">＋ 渐变节点</button></div></div></section><label>分享简介<input id="shareDescription" maxlength="120" placeholder="发布后显示，留空自动生成"></label><label>风格色系<select id="theme"><option value="ivory">象牙白 · 画廊</option><option value="night">深夜 · 黑金</option><option value="sage">鼠尾草 · 自然</option><option value="rose">蔷薇 · 柔和</option><option value="ocean">海蓝 · 清透</option><option value="gold">暖金 · 典藏</option></select></label><label>页面比例<select id="ratio"><option value="3:4">3:4 竖版</option><option value="4:3">4:3 横版</option><option value="1:1">1:1 方形</option><option value="9:16">9:16 长页</option><option value="16:9">16:9 横版</option><option value="2:3">2:3 竖版</option><option value="3:2">3:2 横版</option><option value="custom">自定义比例 / 按规格换算</option></select></label><div id="customRatio" hidden><div class="ratioInputs"><input id="ratioWidth" type="number" min="0.0001" step="any" placeholder="宽"><span>:</span><input id="ratioHeight" type="number" min="0.0001" step="any" placeholder="高"><select id="ratioUnit"><option>比例</option><option>mm</option><option>cm</option><option>px</option></select></div><button id="applyRatio">换算并应用</button><p id="ratioResult" class="muted"></p><small>宽高必须同单位。例如210×297 mm → 70:99。这里保存比例，不固定像素。</small></div><label>翻页效果<select id="effect"><option value="slide">平滑滑动</option><option value="fade">淡入淡出</option><option value="book">立体硬页翻转</option><option value="lift">纸页掀起</option><option value="none">直接切换</option></select></label><hr><div id="pageSettings"><h3>当前页面</h3><label>目录标题<input id="pageTitle" maxlength="100" placeholder="填写后自动进入目录"></label><label class="check"><input id="spread" type="checkbox"> 指定跨页（计2页）</label><label>图片呈现<select id="fit"><option value="cover">满幅铺满（可裁切）</option><option value="contain">完整显示（不裁切）</option></select></label><label>水平裁切位置<input id="focalX" type="range" min="0" max="100"></label><label>垂直裁切位置<input id="focalY" type="range" min="0" max="100"></label><div class="actions"><button id="up">↑ 前移</button><button id="down">↓ 后移</button><button class="danger" id="deletePage">删除页</button></div><p class="muted">跨页在手机竖屏保持完整，可放大查看。</p></div></aside></div><dialog id="mobileEditorPanel"><button type="button" id="mobileEditorClose">返回画布</button></dialog></main>
 <section id="reader" hidden><div class="readerbar"><button id="closeReader">← 返回</button><strong id="readTitle"></strong><button id="tocToggle">目录</button><button id="zoomOut">−</button><button id="zoomIn">＋</button><button id="zoomReset">复位</button><span id="layoutToggle">自动阅读布局</span></div><div id="toc" hidden></div><div id="readViewport"><div id="readStage"></div></div><div class="readerfooter"><button id="prev">← 上一页</button><span id="readProgress"></span><button id="next">下一页 →</button><button type="button" id="readerShare" hidden>分享</button><button type="button" id="readerFullscreen" aria-pressed="false">全屏阅读</button></div><p id="readHint"></p></section>
-<dialog id="bindingDialog" class="bf-binding-dialog"><h2>成书规则确认</h2><label><input id="bindingFront" type="checkbox">在封面后插入纯白封二（不替换第二张图片）</label><label><input id="bindingBack" type="checkbox">在封底前插入纯白封三（不替换倒数第二张图片）</label><pre id="bindingSummary"></pre><div id="bindingRows"></div><div class="actions"><button id="bindingCancel">返回继续编辑</button><button id="bindingAccept" class="primary">确认规则并发布</button></div></dialog><dialog id="backgroundDialog"><div class="dialogHead"><h2>背景素材库</h2><button id="closeBackground">关闭</button></div><div id="backgroundLibrary"></div></dialog><dialog id="readerShareSignIn" aria-labelledby="readerShareSignInTitle"><h2 id="readerShareSignInTitle">请先使用微信登录，再分享这本画册</h2><a class="button primary" href="/ebook/?login=1">微信登录</a><form method="dialog"><button>关闭</button></form></dialog><dialog id="shareDialog"><h2>分享这本电子书</h2><p>访客无需登录。试用或权限到期后，分享链接同步冻结。</p><input id="shareUrl" readonly><button id="copyUrl">复制链接</button><div id="webShareChannels" class="share-channels"><button type="button" id="shareToApps" hidden>分享到应用</button><button type="button" id="shareToWeChat">微信扫码</button><a id="shareByEmail" class="button">邮件</a><div id="shareQr" hidden><p>用微信扫一扫打开画册，再从微信菜单分享给好友。</p><div id="shareQrImage"></div></div></div><button id="closeShare">关闭</button></dialog><div id="toast" role="status" hidden></div><script src="{% static 'ebook/identity.js' %}?v=040" defer></script><script src="{% static 'ebook/design-core.js' %}?v=ER1" defer></script><script src="{% static 'ebook/background-library.js' %}?v=ER1&shelf=webview3" defer></script><script src="{% static 'ebook/app.js' %}?v=import2&shelf=webview3" defer></script><script src="{% static 'ebook/editor-design.js' %}?v=BF1" defer></script><script src="{% static 'ebook/book-structure.js' %}?v=BF1&turn=closed1" defer></script><script src="{% static 'ebook/book-reader.js' %}?v=sound2&turn=closed1" defer></script><script src="{% static 'ebook/book-binding-editor.js' %}?v=BF1" defer></script></body></html>
+<dialog id="bindingDialog" class="bf-binding-dialog"><h2>成书规则确认</h2><label><input id="bindingFront" type="checkbox">在封面后插入纯白封二（不替换第二张图片）</label><label><input id="bindingBack" type="checkbox">在封底前插入纯白封三（不替换倒数第二张图片）</label><pre id="bindingSummary"></pre><div id="bindingRows"></div><div class="actions"><button id="bindingCancel">返回继续编辑</button><button id="bindingAccept" class="primary">确认规则并发布</button></div></dialog><dialog id="backgroundDialog"><div class="dialogHead"><h2>背景素材库</h2><button id="closeBackground">关闭</button></div><div id="backgroundLibrary"></div></dialog><dialog id="readerShareSignIn" aria-labelledby="readerShareSignInTitle"><h2 id="readerShareSignInTitle">请先使用微信登录，再分享这本画册</h2><a class="button primary" href="/ebook/?login=1">微信登录</a><form method="dialog"><button>关闭</button></form></dialog><dialog id="shareDialog"><h2>分享这本电子书</h2><p>访客无需登录。试用或权限到期后，分享链接同步冻结。</p><input id="shareUrl" readonly><button id="copyUrl">复制链接</button><div id="webShareChannels" class="share-channels">
+  <section id="cardPreview"><img alt="画册封面" hidden><section><strong></strong><p></p></section></section>
+  <button type="button" id="shareToWeChat">微信好友</button>
+  <button type="button" id="shareTimeline">微信朋友圈</button>
+  <button type="button" id="shareToApps" hidden>系统分享</button>
+  <button type="button" id="shareCode">分享二维码</button>
+  <a id="shareByEmail" class="button">邮件分享</a>
+  <p id="shareHint" role="status" hidden></p>
+  <div id="shareQr" hidden><p>微信扫码打开画册后，点击右上角“…”分享。</p><div id="shareQrImage"></div></div></div><button id="closeShare">关闭</button></dialog><div id="toast" role="status" hidden></div><script src="{% static 'ebook/identity.js' %}?v=040" defer></script><script src="{% static 'ebook/design-core.js' %}?v=ER1" defer></script><script src="{% static 'ebook/background-library.js' %}?v=ER1&shelf=webview3" defer></script><script src="{% static 'ebook/app.js' %}?v=share1&shelf=webview3" defer></script><script src="{% static 'ebook/editor-design.js' %}?v=BF1" defer></script><script src="{% static 'ebook/book-structure.js' %}?v=BF1&turn=closed1&assets=share1" defer></script><script src="{% static 'ebook/book-reader.js' %}?v=sound2&turn=closed1&assets=share1" defer></script><script src="{% static 'ebook/book-binding-editor.js' %}?v=BF1" defer></script></body></html>

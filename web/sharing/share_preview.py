@@ -1,7 +1,8 @@
 """Metadata and letterboxed social previews for public E·BOOK links."""
 from io import BytesIO
 
-from django.http import Http404, HttpResponse
+from django.conf import settings
+from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import render
 from django.views.decorators.http import require_safe
 from PIL import Image, ImageOps
@@ -31,15 +32,27 @@ def reader(request, key):
         # Keep the existing reader's unavailable-book screen.
         return no_store(render(request, 'app.html'))
 
-    canonical = request.build_absolute_uri(request.path)
-    asset_id = first_asset(book)
-    preview = {
-        'title': book.published.get('title') or 'E·BOOK 企业画册',
-        'url': canonical,
-        'image': f'{canonical}cover/{asset_id}/' if asset_id else '',
-        'size': SIZE,
-    }
+    preview = metadata(request, book, key)
     return no_store(render(request, 'app.html', {'share_preview': preview}))
+
+
+def metadata(request, book, key):
+    url = settings.PUBLIC_ORIGIN.rstrip('/') + f'/ebook/read/{key}/'
+    asset = first_asset(book)
+    snapshot = book.published
+    title = snapshot.get('title') or 'E·BOOK 企业画册'
+    pages = sum(2 if p.get('spread') else 1 for p in snapshot.get('pages', []))
+    description = (snapshot.get('settings') or {}).get('description') or f'在线翻阅《{title}》，共 {pages} 页。'
+    return dict(title=title, description=description, url=url, size=SIZE,
+                image=f'{url}cover/{asset}/' if asset else '')
+
+
+@require_safe
+def card(request, key):
+    try:
+        return no_store(JsonResponse(metadata(request, published_book(key), key)))
+    except RuleError as error:
+        return no_store(JsonResponse({'error': error.message}, status=error.status))
 
 
 def letterbox(source):

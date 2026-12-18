@@ -372,6 +372,8 @@ def book_detail(request,pk):
         title=d.get('title',b.title)
         if not isinstance(title,str) or not title.strip() or len(title)>100:raise RuleError('书名需要1—100个字符')
         s=d.get('settings',b.settings)
+        if isinstance(s,dict) and 'description' not in s and 'description' in b.settings:
+            s = dict(s, description=b.settings['description'])
         try:s=design_rules.settings(s)
         except ValueError as exc:raise RuleError(str(exc))
         from .backgrounds import validate

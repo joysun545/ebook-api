@@ -9,6 +9,7 @@ from books import qr_login as qr, console as c
 from books import creator_review as cr
 from books import miniapp_login as miniapp_pc
 from books import miniapp_login as miniapp_admin
+from books import wechat_share
 urlpatterns=[
  path('ebook/phone/start/', phone_login.start),
  path('ebook/phone/<str:pk>/status/', phone_login.status),
@@ -63,6 +64,8 @@ urlpatterns=[
  path('ebook/api/books/<uuid:pk>/upload/',v.upload),
  path('ebook/api/books/<uuid:pk>/pages/<uuid:page_id>/',v.delete_page),
  path('ebook/api/books/<uuid:pk>/publish/',v.publish),
+ path('ebook/api/read/<uuid:key>/card/',share_preview.card),
+ path('ebook/api/read/<uuid:key>/signature/',wechat_share.signature),
  path('ebook/api/read/<uuid:key>/share/',v.forward_book),
  path('ebook/api/read/<uuid:key>/',v.read_book),path('ebook/image/<uuid:pk>/',v.image_file),
  path('ebook/api/tiers/',v.tiers),path('ebook/api/users/',v.users),path('ebook/api/users/<int:uid>/membership/',v.membership),

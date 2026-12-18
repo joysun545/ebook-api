@@ -77,6 +77,11 @@ def settings(value):
     if theme not in THEMES or effect not in EFFECTS: raise ValueError('风格或翻页效果不支持')
     out = {'schema_version':2, 'theme':theme, 'effect':effect,
            'ratio':ratio(value.get('ratio','3:4')), 'background':background(value.get('background'))}
+    if 'description' in value:
+        desc = value['description']
+        if not isinstance(desc, str) or len(desc) > 120:
+            raise ValueError('分享简介最多120个字符')
+        out['description'] = desc.strip()
     if 'binding' in value:
         from .book_structure import binding
         out['binding'] = binding(value['binding'])

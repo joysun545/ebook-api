@@ -1,0 +1,64 @@
+"""Sign the public reader URL only. Keep service credentials and tickets server-side."""
+import hashlib
+import secrets
+import time
+from urllib.parse import urlsplit
+
+import requests
+from django.conf import settings
+from django.core.cache import cache
+from django.http import JsonResponse
+from django.views.decorators.cache import never_cache
+from django.views.decorators.http import require_GET
+
+from .website_wechat import service_credentials
+
+API = 'https://api.weixin.qq.com/cgi-bin/'
+
+
+def ticket(appid, secret):
+    key = 'ebook:jsapi:' + appid
+    cached = cache.get(key)
+    if cached:
+        return cached
+    if not cache.add(key + ':fetch', True, 15):
+        raise ValueError('retry')
+    try:
+        result = requests.post(API + 'stable_token', json={
+            'grant_type': 'client_credential', 'appid': appid, 'secret': secret,
+            'force_refresh': False,
+        }, timeout=4).json()
+        if 'access_token' not in result:
+            raise ValueError(str(result.get('errcode', 'token')))
+        data = requests.get(API + 'ticket/getticket', params={
+            'access_token': result['access_token'], 'type': 'jsapi',
+        }, timeout=4).json()
+        if not data.get('ticket'):
+            raise ValueError(str(data.get('errcode', 'ticket')))
+        cache.set(key, data['ticket'], max(1, int(data['expires_in']) - 300))
+        return data['ticket']
+    finally:
+        cache.delete(key + ':fetch')
+
+
+@never_cache
+@require_GET
+def signature(request, key):
+    url = request.GET.get('url', '')
+    origin = getattr(settings, 'PUBLIC_ORIGIN', 'https://ebook.joysundigitech.com').rstrip('/')
+    expected = origin + f'/ebook/read/{key}/'
+    if (len(url) > 4096 or '#' in url or url.partition('?')[0] != expected
+            or not origin.startswith('https://') or urlsplit(origin).netloc != request.get_host()):
+        return JsonResponse({'error': 'invalid URL'}, status=400)
+    appid, secret = service_credentials()
+    if not appid or not secret:
+        return JsonResponse({'error': 'configuration'}, status=503)
+    try:
+        token = ticket(appid, secret)
+    except (requests.RequestException, ValueError, KeyError, TypeError):
+        return JsonResponse({'error': 'ticket unavailable'}, status=503)
+    stamp = int(time.time())
+    nonce = secrets.token_hex(12)
+    string = f'jsapi_ticket={token}&noncestr={nonce}&timestamp={stamp}&url={url}'
+    return JsonResponse(dict(appId=appid, timestamp=stamp, nonceStr=nonce,
+                             signature=hashlib.sha1(string.encode()).hexdigest()))

@@ -48,14 +48,7 @@ if patched.count(next_page) != 1 or 'id="readerFullscreen"' in patched:
     parser.error("未找到唯一的阅读器翻页工具栏。")
 patched = patched.replace(next_page, next_page + share_button + button, 1)
 share_dialog = '<dialog id="shareDialog">'
-share_channels = (
-    '<div id="webShareChannels" class="share-channels">'
-    '<button type="button" id="shareToApps" hidden>分享到应用</button>'
-    '<button type="button" id="shareToWeChat">微信扫码</button>'
-    '<a id="shareByEmail" class="button">邮件</a>'
-    '<div id="shareQr" hidden><p>用微信扫一扫打开画册，再从微信菜单分享给好友。</p>'
-    '<div id="shareQrImage"></div></div></div>'
-)
+share_channels = (directory / 'share-channels.html').read_text(encoding='utf-8').strip()
 patched = re.sub(r'<div id="webShareChannels".*?</div></div></div>', '', patched, flags=re.S)
 patched = patched.replace('<button id="closeShare">关闭</button>', share_channels + '<button id="closeShare">关闭</button>', 1)
 
