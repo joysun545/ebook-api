@@ -15,10 +15,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_protect
 from django.views.decorators.http import require_GET, require_POST
 
-from datetime import timedelta
-from django.utils import timezone
-from django.utils.crypto import salted_hmac
-from .models import WebsiteWechatIdentity, LoginChallenge
+from .models import WebsiteWechatIdentity
 
 CALLBACK = 'https://ebook.joysundigitech.com/ebook/wechat/website/callback/'
 SESSION_KEY = 'ebook_website_wechat'
@@ -63,7 +60,7 @@ def valid_reader(target):
     return re.fullmatch(r'/ebook/read/[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}/#page=[0-9]{1,8}', target, re.I)
 
 
-def begin(request, *, bind_user=None, consent=False, resume=None, ticket=None):
+def begin(request, *, bind_user=None, consent=False, resume=None):
     mp = bind_user is None and (consent or mobile(request))
     appid, secret = service_credentials() if mp else credentials()
     if not appid or not secret:
@@ -76,7 +73,6 @@ def begin(request, *, bind_user=None, consent=False, resume=None, ticket=None):
                 if isinstance(v, dict) and v.get('expires', 0) > time.time()}
     attempts = dict(list(attempts.items())[-4:])
     attempts[state] = {
-        'ticket': ticket,
         'state': state, 'appid': appid, 'expires': time.time() + STATE_LIFETIME,
         'mp': mp, 'consent': consent, 'bind_user': bind_user, 'next': target,
     }
@@ -98,52 +94,11 @@ def start(request):
         if 'micromessenger' not in ua:
             if request.user.is_authenticated:
                 return redirect(destination(request.user))
-            ticket = secrets.token_hex(16)
-            nonce = secrets.token_urlsafe(32)
-            target = request.GET.get('next', '')
-            request.session['edge_login'] = [ticket, nonce, target if valid_reader(target) else '']
-            LoginChallenge.objects.filter(state__in=['edge_wait', 'edge_ready'], expires_at__lt=timezone.now()).delete()
-            LoginChallenge.objects.create(pk=ticket, state='edge_wait', browser_hash=key(ticket, nonce),
-                                          expires_at=timezone.now()+timedelta(minutes=5))
-            return render(request, 'website_wechat_result.html', {
-                'wechat_link': 'https://ebook.joysundigitech.com/ebook/wechat/website/start/?ticket=' + ticket,
-            })
+            from .phone_login import page
+            return page(request, request.GET.get('next',''))
         if not mobile(request):
             return message(request, '服务号登录暂不可用，请联系管理员。', status=503, back='/ebook/')
-    ticket = request.GET.get('ticket')
-    if ticket:
-        if not mobile(request) or not LoginChallenge.objects.filter(
-                pk=ticket, state='edge_wait', expires_at__gt=timezone.now()).exists():
-            return message(request, '链接已失效，请回到手机浏览器重新登录。', back='/ebook/')
-        return begin(request, ticket=ticket)
     return begin(request)
-
-
-def pin_digest(owner, pin):
-    return salted_hmac('ebook-browser', owner + pin, algorithm='sha256').hexdigest()
-
-
-@never_cache
-@require_POST
-@csrf_protect
-def redeem(request):
-    pending = request.session.get('edge_login')
-    failure = '登录码错误、尚未生成或已过期，请重新登录。'
-    if not pending or request.user.is_authenticated:
-        return message(request, failure, status=403)
-    ticket, nonce, target = pending
-    with transaction.atomic():
-        rows = LoginChallenge.objects.filter(pk=ticket, state='edge_ready', expires_at__gt=timezone.now())
-        row = rows.select_for_update().first()
-        if not row or not rows.update(state='consumed'):
-            return message(request, failure, status=403)
-        request.session.pop('edge_login', None)
-        digest = pin_digest(key(ticket, nonce), request.POST.get('pin', '').strip())
-        if not constant_time_compare(row.browser_hash, digest) or not row.user.is_active:
-            return message(request, failure, status=403)
-        request.session.pop('signed_out', None)
-        login(request, row.user, backend='django.contrib.auth.backends.ModelBackend')
-    return redirect(target or destination(row.user))
 
 
 @never_cache
@@ -254,27 +209,20 @@ def callback(request):
         return message(request, '微信身份存在冲突，已保留原绑定。', status=409)
     if mp and not identity:
         if not union and not pending['consent']:
-            return begin(request, consent=True, resume=pending['next'], ticket=pending.get('ticket'))
+            return begin(request, consent=True, resume=pending['next'])
         if not union:
             reason = 'M01 · 服务号未返回 UnionID。请确认服务号已绑定到网站应用所在的微信开放平台账号。'
         elif not WebsiteWechatIdentity.objects.filter(appid=credentials()[0], union_key__isnull=False).exists():
             reason = 'M02 · 网站尚未记录跨端身份。请用电脑无痕窗口打开 E·BOOK，用此微信重新扫码登录原书架。'
         else:
-            reason = 'M03 · 未匹配到同一微信的有效绑定。请用此微信在电脑重新扫码，确认原书架，并检查两端是否绑定在同一开放平台账号下。'
+            from .phone_login import page
+            return page(request, pending['next'], '服务号未匹配原书架，可用已绑定的 JSEBook 小程序确认。不会合并或新建账号。')
         return message(request, reason + ' 未创建新账号。', status=403)
     if identity is None:
         return message(request, '该微信尚未绑定 E·BOOK 账号。请用 E·BOOK 小程序扫码登录原账号，再到个人中心绑定网站微信。',
                        status=403, back='/ebook/?login=miniapp')
     if not identity.user.is_active:
         return message(request, '该 E·BOOK 账号已停用。', status=403)
-    if mp and pending.get('ticket'):
-        rows = LoginChallenge.objects.filter(pk=pending['ticket'], state='edge_wait', expires_at__gt=timezone.now())
-        row = rows.first()
-        pin = f'{secrets.randbelow(100000000):08d}'
-        if not row or not rows.update(state='edge_ready', user=identity.user,
-                                       browser_hash=pin_digest(row.browser_hash, pin)):
-            return message(request, '链接已过期，请在原浏览器重新发起。', back='/ebook/')
-        return render(request, 'website_wechat_result.html', {'pin': pin})
     request.session.pop("signed_out", None)
     login(request, identity.user, backend='django.contrib.auth.backends.ModelBackend')
     return redirect(pending['next'] or destination(identity.user))

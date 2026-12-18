@@ -215,6 +215,9 @@ def wechat_login(request):
             raise RuleError('微信暂未返回可用的登录身份，请稍后再试', 502)
         if dedicated:
             openid = 'miniapp:' + hashlib.sha256(f'{appid}:{openid}'.encode()).hexdigest()
+        if 'phone_ticket' in d:
+            from .phone_login import approve
+            return approve(appid,openid,result.get('unionid'),d['phone_ticket'],d.get('action'))
         with transaction.atomic():
             p=Profile.objects.filter(openid=openid).select_related('user').first()
             if not p:

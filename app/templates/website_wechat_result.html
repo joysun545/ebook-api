@@ -11,31 +11,5 @@
     a { color:#285342; }
   </style>
 </head>
-<body><main>{% if wechat_link %}
-<h1>在微信中登录</h1>
-<p>复制下方链接，发送到微信「文件传输助手」，再从聊天中点开。授权后回到本页输入登录码。链接自生成起 5 分钟有效。</p>
-<input readonly aria-label="微信登录链接" style="width:100%;box-sizing:border-box;padding:12px" value="{{ wechat_link }}">
-<button style="width:100%;padding:14px;margin:14px 0;background:#285342;color:white;border:0;border-radius:8px;font-size:16px">复制链接</button>
-<p role="status"></p>
-<form method="post" action="/ebook/wechat/website/redeem/">{% csrf_token %}
-<label>微信中显示的登录码<input name="pin" required inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{8}" placeholder="8 位数字" style="box-sizing:border-box;width:100%;padding:12px;font-size:18px"></label>
-<button style="width:100%;padding:14px;margin:14px 0;background:#285342;color:white;border:0;border-radius:8px;font-size:16px">登录此浏览器</button>
-</form><a href="/ebook/">返回首页</a>
-<script>
-const field = document.querySelector('input');
-document.querySelector('button').onclick = async () => {
-  const status = document.querySelector('[role=status]');
-  try {
-    await navigator.clipboard.writeText(field.value);
-    status.textContent = '链接已复制，请切换到微信。';
-  } catch {
-    field.focus();
-    field.select();
-    status.textContent = '请长按上方链接复制。';
-  }
-};
-</script>
-{% elif pin %}<h1>手机浏览器登录码</h1><strong style="font-size:32px;letter-spacing:4px">{{ pin }}</strong>
-<p>仅在你刚才发起登录的浏览器中输入此码。请勿发送给任何人。如果链接来自他人，请直接关闭。</p>
-{% else %}<h1>微信授权</h1><p>{{ message }}</p><a href="{{ back }}">返回 E·BOOK</a>{% endif %}</main></body>
+<body><main><h1>微信授权</h1><p>{{ message }}</p><a href="{{ back }}">返回 E·BOOK</a></main></body>
 </html>

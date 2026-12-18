@@ -73,7 +73,7 @@ class WebsiteWechatTests(TestCase):
         def finish(client, response):
             state = parse_qs(urlsplit(response.url).query)['state'][0]
             return client.get(callback, {'state':state,'code':'mobile'})
-        for status in [302,302,403]:
+        for status in [302,302,200]:
             client = Client(HTTP_USER_AGENT='iPhone MicroMessenger')
             response = client.get('/ebook/')
             self.assertIn('scope=snsapi_base',response.url)
@@ -92,7 +92,7 @@ class WebsiteWechatTests(TestCase):
         route = reverse('ebook-website-wechat-start')
         for ua in ('Android Mobile EdgA', 'iPhone Safari'):
             response = self.client.get(route, {'next': 'https://example.org'}, HTTP_USER_AGENT=ua)
-            self.assertContains(response, '复制链接')
+            self.assertContains(response, '打开微信小程序')
             self.assertNotContains(response, 'example.org')
         self.assertIn('/qrconnect?', self.client.get(route, HTTP_USER_AGENT='Windows NT').url)
 
@@ -105,20 +105,53 @@ class WebsiteWechatTests(TestCase):
         self.assertContains(response, 'M02', status_code=403)
         self.assertNotIn('_auth_user_id',client.session)
 
-    @patch('books.website_wechat.service_credentials', return_value=('mp', 'secret'))
-    @patch('books.website_wechat.exchange', return_value=('phone', 'same'))
-    def test_edge_pin(self, exchange, service):
+    @patch('books.phone_login.url_link', return_value='weixin://dl/business/?t=test')
+    @patch('books.views.requests.get')
+    def test_mobile_browser_approval(self, get, link):
+        from .phone_login import APP
         from .website_wechat import key
         WebsiteWechatIdentity.objects.create(user=self.owner, appid='wx-website-test', openid='web', union_key=key('wx-website-test','same'))
-        edge = Client(HTTP_USER_AGENT='Android Mobile')
-        wx = Client(HTTP_USER_AGENT='Android MicroMessenger')
-        start = reverse('ebook-website-wechat-start')
-        link = edge.get(start).context['wechat_link']
-        state = parse_qs(urlsplit(wx.get(link).url).query)['state'][0]
-        wx.get(start)
-        pin = wx.get(reverse('ebook-website-wechat-callback'), {'state':state,'code':'valid'}).context['pin']
-        path = '/ebook/wechat/website/redeem/'
-        self.assertEqual(Client().post(path, {'pin':pin}).status_code,403)
-        self.assertEqual(edge.post(path, {'pin':pin}).status_code,302)
-        self.assertEqual(edge.session['_auth_user_id'],str(self.owner.pk))
-        self.assertEqual(edge.post(path, {'pin':pin}).status_code,403)
+        edge = Client(enforce_csrf_checks=True, HTTP_USER_AGENT='Android Mobile')
+        edge.get(reverse('ebook-website-wechat-start'))
+        csrf = edge.cookies['ebook_csrf'].value
+        self.assertEqual(edge.post('/ebook/phone/start/').status_code,403)
+        start = edge.post('/ebook/phone/start/',HTTP_X_CSRFTOKEN=csrf).json()
+        pk = start['id']
+        path = '/ebook/phone/'+pk+'/'
+        self.assertEqual(edge.get(path+'status/').json()['state'],'phone_wait')
+        get.return_value.json.return_value = {'openid':'mini','unionid':'same'}
+        payload = {'appid':APP,'phone_ticket':pk,'action':'approve','code':'valid'}
+        with self.settings(WX_APPID=APP,WX_SECRET='test'):
+            self.assertEqual(Client().post('/ebook/api/wechat-login/',payload,content_type='application/json').status_code,200)
+            self.assertEqual(Client().post('/ebook/api/wechat-login/',payload,content_type='application/json').status_code,409)
+        self.assertEqual(Client().post(path+'consume/').status_code,409)
+        result = edge.get(path+'status/').json()
+        self.assertEqual(result['state'],'phone_ok')
+        self.assertEqual(edge.post(path+'consume/').status_code,403)
+        self.assertEqual(edge.post(path+'consume/',HTTP_X_CSRFTOKEN=result['csrf']).json()['redirect'],'/ebook/studio/')
+        self.assertEqual(edge.session['_auth_user_id'], str(self.owner.pk))
+        self.assertEqual(edge.post(path+'consume/',HTTP_X_CSRFTOKEN=edge.cookies['ebook_csrf'].value).status_code,409)
+        self.assertEqual(get_user_model().objects.count(),1)
+
+    @patch('books.phone_login.wechat')
+    def test_launch_scheme_and_fallback(self, call):
+        from .phone_login import APP, url_link
+        call.side_effect = [{'access_token':'token'}, {'openlink':'weixin://dl/business/?t=a'},
+                            {'errcode':400}, {'url_link':'https://wxaurl.cn/test'}]
+        with self.settings(WX_APPID=APP,WX_SECRET='test'):
+            self.assertEqual(url_link('a'*32),'weixin://dl/business/?t=a')
+            self.assertEqual(url_link('b'*32),'https://wxaurl.cn/test')
+
+    def test_mobile_approval_rejects_cross_account_and_unknown(self):
+        from .phone_login import APP, approve
+        from .website_wechat import key
+        from .models import Profile
+        from .domain import RuleError
+        other = get_user_model().objects.create_user(username='other-mobile')
+        Profile.objects.create(user=other,openid='other-mini')
+        WebsiteWechatIdentity.objects.create(user=self.owner,appid='wx-website-test',openid='web',union_key=key('wx-website-test','same'))
+        for openid, union, status in [('other-mini','same',409),('unknown',None,403)]:
+            with self.assertRaises(RuleError) as error:
+                approve(APP,openid,union,'a'*32,'approve')
+            self.assertEqual(error.exception.status,status)
+        self.assertEqual(get_user_model().objects.count(),2)

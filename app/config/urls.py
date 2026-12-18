@@ -1,4 +1,4 @@
-from books import share_preview, website_wechat
+from books import share_preview, website_wechat, phone_login
 from django.contrib import admin
 from django.urls import path
 from books import backgrounds as bg
@@ -10,7 +10,9 @@ from books import creator_review as cr
 from books import miniapp_login as miniapp_pc
 from books import miniapp_login as miniapp_admin
 urlpatterns=[
- path('ebook/wechat/website/redeem/', website_wechat.redeem),
+ path('ebook/phone/start/', phone_login.start),
+ path('ebook/phone/<str:pk>/status/', phone_login.status),
+ path('ebook/phone/<str:pk>/consume/', phone_login.consume),
  path('ebook/wechat/website/start/', website_wechat.start, name='ebook-website-wechat-start'),
  path('ebook/wechat/website/bind/', website_wechat.bind, name='ebook-website-wechat-bind'),
  path('ebook/wechat/website/callback/', website_wechat.callback, name='ebook-website-wechat-callback'),

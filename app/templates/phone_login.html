@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="same-origin">
+<title>微信确认登录 · E·BOOK</title>
+<style>
+body{background:#f3f5ef;color:#203930;font:16px/1.6 system-ui;margin:20px}
+main{max-width:26rem;margin:10vh auto;padding:24px;background:white;border-radius:16px}
+h1{font-size:24px}small{letter-spacing:4px}strong{font:600 32px monospace;letter-spacing:4px}
+a,button{color:white;background:#285342;padding:13px;border-radius:10px;text-decoration:none;display:block;text-align:center;margin:16px 0}
+[hidden]{display:none}
+</style></head>
+<body><main><small>E·BOOK</small><h1>用微信小程序确认登录</h1>
+<p>{{ reason }}</p>
+<form>{% csrf_token %}<input type="hidden" name="next" value="{{ target }}"></form>
+<strong id="check"></strong><p id="info" role="status">正在准备微信登录…</p>
+<a id="open" hidden>打开微信小程序</a>
+<a id="again" hidden href="/ebook/wechat/website/start/">重新发起登录</a>
+</main><script>
+const info=document.querySelector('#info'), launch=document.querySelector('#open');
+let path, busy=false, done=false, deadline;
+function clearPending(){try{sessionStorage.removeItem('ebookPhone')}catch{}}
+function fail(msg){
+  clearPending();
+  done=true; launch.hidden=true; info.textContent=msg;
+  document.querySelector('#again').hidden=false;
+}
+async function call(url,opts={}){
+  const r=await fetch(url,{...opts,credentials:'same-origin',cache:'no-store',referrerPolicy:'same-origin'});
+  const data=await r.json().catch(()=>({}));
+  if(!r.ok)throw new Error(data.error||'请允许本站使用 Cookie 后重新登录。');
+  return data;
+}
+async function poll(){
+  if(done||busy||!path||document.hidden)return;
+  busy=true;
+  try{
+    const s=await call(path+'status/');
+    if(s.state==='phone_ok'){
+      const result=await call(path+'consume/',{method:'POST',headers:{'X-CSRFToken':s.csrf}});
+      clearPending();done=true;location.replace(result.redirect);
+    }else if(s.state==='phone_deny')fail('已取消登录。');
+    else if(s.state!=='phone_wait'||Date.now()>deadline)fail('本次请求已失效，请重新登录。');
+  }catch(e){
+    if(e instanceof TypeError && Date.now()<deadline)info.textContent='网络中断，正在重试…';
+    else fail(e.message);
+  }finally{busy=false;}
+}
+async function begin(){
+  try{
+    let saved;
+    try{saved=JSON.parse(sessionStorage.getItem('ebookPhone'))}catch{}
+    const resume=saved && saved.deadline>Date.now() && /^[a-f0-9]{32}$/.test(saved.id)
+      && /^(weixin:\/\/dl\/business\/\?t=|https:\/\/wxaurl\.cn\/)/.test(saved.url);
+    const data=resume?saved:await call('/ebook/phone/start/',{method:'POST',body:new FormData(document.querySelector('form'))});
+    path='/ebook/phone/'+data.id+'/'; deadline=resume?saved.deadline:Date.now()+300000;
+    try{sessionStorage.setItem('ebookPhone',JSON.stringify({...data,deadline}))}catch{}
+    document.querySelector('#check').textContent=data.check;
+    info.textContent='请核对小程序中的标识。确认后切回此页，即可进入书架。5 分钟内有效。';
+    launch.href=data.url;launch.hidden=false;
+    setInterval(poll,2000);
+    for(const event of ['pageshow','focus'])window.addEventListener(event,poll);
+    document.addEventListener('visibilitychange',poll);
+    if(resume)await poll();
+    if(data.url.startsWith('weixin://')){
+      if(!resume && !/MicroMessenger/i.test(navigator.userAgent))location.assign(data.url);
+    }else{
+      launch.target='_blank'; launch.rel='noopener';
+    }
+  }catch(e){fail(e.message);}
+}
+if(location.search.includes('code='))history.replaceState(null,'','/ebook/wechat/website/start/');
+begin();
+</script></body></html>
