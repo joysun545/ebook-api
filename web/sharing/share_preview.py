@@ -44,7 +44,7 @@ def metadata(request, book, key):
     pages = sum(2 if p.get('spread') else 1 for p in snapshot.get('pages', []))
     description = (snapshot.get('settings') or {}).get('description') or f'在线翻阅《{title}》，共 {pages} 页。'
     return dict(title=title, description=description, url=url, size=SIZE,
-                image=f'{url}cover/{asset}/' if asset else '')
+                image=f'{url}cover/{asset}.jpg' if asset else '')
 
 
 @require_safe

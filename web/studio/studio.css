@@ -328,3 +328,30 @@ html.ebook-fullscreen-scene #reader::backdrop {
 #cardPreview img { width:68px; height:80px; object-fit:contain; }
 #cardPreview p, #shareHint { font-size:14px; line-height:1.5; margin:4px 0; }
 #shareQr img { margin:auto; }
+#shareQr img.share-poster { width:320px; max-width:100%; height:auto; -webkit-touch-callout:default; }
+#shareDialog.wechat-share[open] {
+  display:grid;
+  grid-template-columns:minmax(0,1fr) auto;
+  gap:12px 8px;
+  padding:20px;
+  max-height:90vh;
+  max-height:90dvh;
+  overscroll-behavior:contain;
+}
+.wechat-share > :is(h2,p,#webShareChannels,#closeShare) { grid-column:1/-1; margin:0; }
+.wechat-share > h2 { order:1; font-size:21px; outline:none; }
+.wechat-share > #webShareChannels { order:2; }
+.wechat-share > :is(#shareUrl,#copyUrl) { order:3; font-size:13px; }
+.ebook-standard-web .wechat-share #shareUrl { min-width:0; margin:0; color:#52645b; }
+.wechat-share > p { order:4; color:#52645b; font-size:13px; }
+.wechat-share > #closeShare { order:5; }
+.wechat-share #shareHint { margin:0; }
+.wechat-share #webShareChannels [aria-pressed="true"] { background:#28533f; color:white; border-color:#28533f; }
+#wxShareDiagnostics { grid-column:1/-1; margin:4px 0 0; border-top:1px solid var(--line); padding-top:10px; font-size:13px; }
+#wxShareDiagnostics summary { cursor:pointer; font-weight:600; padding:4px 0; color:#28533f; }
+#wxShareDiagnostics textarea {
+  width:100%; color:inherit; margin:8px 0; padding:10px; border:0; border-radius:8px;
+  font:12px/1.55 monospace; background:#f3f6f1; resize:vertical; overflow-wrap:anywhere;
+}
+#wxShareDiagnostics button { padding:8px 12px; min-height:38px; }
+#wxShareDiagnostics p { margin:10px 0; line-height:1.5; }

@@ -58,8 +58,15 @@ def signature(request, key):
         return JsonResponse({'error': 'configuration'}, status=503)
     try:
         token = ticket(appid, secret)
-    except (requests.RequestException, ValueError, KeyError, TypeError):
-        return JsonResponse({'error': 'ticket unavailable'}, status=503)
+    except (requests.RequestException, ValueError, KeyError, TypeError) as error:
+        # Never relay a requests exception, upstream URL, errmsg or token to a reader.
+        reason = str(error) if type(error) is ValueError else ''
+        data = {'error': 'ticket unavailable'}
+        if reason == 'retry':
+            data['retry'] = True
+        elif reason in {'40001', '40013', '40014', '40125', '40164', '42001', '45009', '48001'}:
+            data['wechatCode'] = int(reason)
+        return JsonResponse(data, status=503)
     stamp = int(time.time())
     nonce = secrets.token_hex(12)
     string = f'jsapi_ticket={token}&noncestr={nonce}&timestamp={stamp}&url={url}'

@@ -1,9 +1,17 @@
 <div id="webShareChannels" class="share-channels">
   <section id="cardPreview"><img alt="画册封面" hidden><section><strong></strong><p></p></section></section>
+  <p id="shareHint" role="status" hidden></p>
   <button type="button" id="shareToWeChat">微信好友</button>
   <button type="button" id="shareTimeline">微信朋友圈</button>
   <button type="button" id="shareToApps" hidden>系统分享</button>
   <button type="button" id="shareCode">分享二维码</button>
   <a id="shareByEmail" class="button">邮件分享</a>
-  <p id="shareHint" role="status" hidden></p>
-  <div id="shareQr" hidden><p>微信扫码打开画册后，点击右上角“…”分享。</p><div id="shareQrImage"></div></div></div>
+  <details id="wxShareDiagnostics" hidden>
+    <summary>微信分享诊断</summary>
+    <textarea aria-label="微信分享诊断结果" readonly rows="10"></textarea>
+    <button type="button" id="copyShareDiagnostics">复制诊断</button>
+    <button type="button" id="reloadShare">重新检测</button>
+    <p>如果微信预览仍只有网址，可切换模式后再试。切换会重新打开画册。</p>
+    <button type="button" id="switchShareMode">切换到兼容模式</button>
+  </details>
+  <div id="shareQr" hidden><p>用微信扫码打开画册。</p><div id="shareQrImage"></div></div></div>

@@ -92,7 +92,8 @@ patched = re.sub(r'(<main id="editor"[^>]*>.*?)(</main>)',
 css = (directory / "studio.css").read_text(encoding="utf-8")
 script = "\n".join(
     (directory / file).read_text(encoding="utf-8")
-    for file in ("browser-dialogs.js", "studio.js", "reader-fullscreen.js", "reader-share.js")
+    for file in ("browser-dialogs.js", "studio.js", "reader-fullscreen.js",
+                 "wechat-share.js", "share-poster.js", "reader-share.js")
 )
 qr = (directory.parent / "miniapp/qrcode.js").read_text(encoding="utf-8")
 # Keep the reader's encoder private even if the page loads another QR library.

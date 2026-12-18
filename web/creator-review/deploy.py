@@ -229,7 +229,13 @@ with tempfile.TemporaryDirectory(prefix='ebook-sharing-check-') as folder:
             "urlpatterns=[\n path('ebook/read/<uuid:key>/cover/<uuid:asset_id>/', share_preview.cover),",
             1,
         )
-        urls.write_text(routes, encoding='utf-8')
+    if 'cover/<uuid:asset_id>.jpg' not in routes:
+        routes = routes.replace(
+            'urlpatterns=[',
+            "urlpatterns=[\n path('ebook/read/<uuid:key>/cover/<uuid:asset_id>.jpg', share_preview.cover),",
+            1,
+        )
+    urls.write_text(routes, encoding='utf-8')
 
     additions = {
         'books/share_preview.py': web / 'sharing/share_preview.py',

@@ -17,6 +17,7 @@ urlpatterns=[
  path('ebook/wechat/website/start/', website_wechat.start, name='ebook-website-wechat-start'),
  path('ebook/wechat/website/bind/', website_wechat.bind, name='ebook-website-wechat-bind'),
  path('ebook/wechat/website/callback/', website_wechat.callback, name='ebook-website-wechat-callback'),
+ path('ebook/read/<uuid:key>/cover/<uuid:asset_id>.jpg', share_preview.cover),
  path('ebook/read/<uuid:key>/cover/<uuid:asset_id>/', share_preview.cover),
  path('ebook/api/creator-license-ocr/', miniapp_admin.creator_license_ocr),
  path('ebook/api/miniapp/creator-application/', miniapp_admin.creator_application),

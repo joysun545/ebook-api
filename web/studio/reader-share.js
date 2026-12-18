@@ -41,61 +41,122 @@ document.addEventListener('DOMContentLoaded', () => {
   const preview = document.getElementById('cardPreview');
   const friend = document.getElementById('shareToWeChat');
   const timeline = document.getElementById('shareTimeline');
-  let card, generation = 0;
-  let sdkState = 'loading';
+  const cover = preview.querySelector('img');
+  const diagnostics = document.getElementById('wxShareDiagnostics');
+  const report = diagnostics.querySelector('textarea');
+  const switchMode = document.getElementById('switchShareMode');
+  const codeButton = document.getElementById('shareCode');
+  const meta = name => document.querySelector('meta[property="og:' + name + '"]')?.content;
+  const published = {title:meta('title'), description:meta('description'), url:meta('url'), image:meta('image')};
+  const publicWechat = wechat && publicKey && published.url === location.origin + location.pathname;
+  let card, generation = 0, wxState, matches;
+  const intentKey = 'ebook.wechat.share';
+  const intent = publicWechat && readIntent();
+  const compatibility = Boolean(intent?.compatibility);
 
-  function message(text) {
+  // Keep the outgoing link free of UI flags. Only this tab can consume the
+  // short-lived intent. Older links and cross-origin readers still support hashes.
+  function readIntent() {
+    try {
+      const value = sessionStorage.getItem(intentKey);
+      sessionStorage.removeItem(intentKey);
+      const item = JSON.parse(value);
+      if (item?.url === published.url && Date.now() < item.until &&
+          ['friend','timeline'].includes(item.target)) return item;
+    } catch { /* Storage disabled in this WebView. */ }
+    const match = location.hash.match(/^#(friend|timeline)(-compat)?$/);
+    return match && {target:match[1], compatibility:Boolean(match[2])};
+  }
+
+  function openWechat(url, target, compat = false) {
+    let destination = url;
+    try {
+      if (new URL(url).origin !== location.origin) throw Error();
+      sessionStorage.setItem(intentKey, JSON.stringify({url,target,compatibility:compat,until:Date.now()+60000}));
+    } catch {
+      destination += '#' + target + (compat ? '-compat' : '');
+    }
+    if (url === location.href.split('#')[0]) {
+      if (destination !== url) location.hash = destination.split('#')[1];
+      location.reload();
+    } else location.assign(destination);
+  }
+
+  function message(text, failed = false) {
+    hint.classList.toggle('error', failed);
     hint.textContent = text;
     hint.hidden = !text;
   }
 
   function guide(target) {
-    const action = target === 'timeline' ? '分享到朋友圈' : '发送给朋友';
-    const status = sdkState === 'ready' ? '' : sdkState === 'loading'
-      ? '正在配置微信卡片…' : '微信卡片配置未完成，可复制链接分享。';
-    message(status + '点击微信右上角“…”选择“' + action + '”。');
+    if (!wxState || !target) return;
+    friend.setAttribute('aria-pressed', String(target === 'friend'));
+    timeline.setAttribute('aria-pressed', String(target === 'timeline'));
+    if (!matches) return message('画册资料已变化，请在微信分享诊断中重新检测。', true);
+    const action = target === 'timeline' ? '分享到朋友圈' : '转发给朋友';
+    const stages = ['sdk','sign','config','image',target];
+    const failed = stages.map(name => wxState[name]).find(step => step?.status === 'failed');
+    if (failed) return message('卡片未就绪（' + failed.detail + '），请查看微信分享诊断。', true);
+    if (stages.some(name => !['ok','legacy'].includes(wxState[name]?.status))) {
+      return message('正在设置微信分享卡片，请稍候…');
+    }
+    const status = compatibility ? '已启用兼容模式。' : '微信已接收分享资料。';
+    message(status + '请点右上角“…”选择“' + action + '”，发送前核对预览。');
   }
 
-  // Configure only the public document. A studio URL must never become the shared link.
-  async function configure() {
-    const meta = name => document.querySelector('meta[property="og:' + name + '"]')?.content;
-    if (!wechat || !publicKey || !meta('url')) return;
-    // Legacy links can still be read on their original host. Only sign the registered host.
-    if (new URL(meta('url')).origin !== location.origin) return;
-    function update(state) {
-      sdkState = state;
-      if (dialog.open && hint.dataset.target) guide(hint.dataset.target);
-    }
-    try {
-      const url = location.href.split('#')[0];
-      const script = new Promise((resolve, reject) => {
-        if (window.wx?.config) return resolve();
-        const tag = document.createElement('script');
-        tag.src = 'https://res.wx.qq.com/open/js/jweixin-1.6.0.js';
-        tag.onload = resolve;
-        tag.onerror = reject;
-        document.head.appendChild(tag);
-      });
-      const [response] = await Promise.all([
-        fetch('/ebook/api/read/' + publicKey + '/signature/?url=' + encodeURIComponent(url)),
-        script,
-      ]);
-      if (!response.ok) throw Error();
-      const config = await response.json();
-      const wx = window.wx;
-      wx.error(() => update('failed'));
-      wx.ready(() => {
-        const data = {title:meta('title'), link:meta('url'), imgUrl:meta('image')};
-        let pending = 2;
-        const success = () => { if (!--pending) update('ready'); };
-        const fail = () => update('failed');
-        try {
-          wx.updateAppMessageShareData({...data, desc:meta('description'), success, fail});
-          wx.updateTimelineShareData({...data, success, fail});
-        } catch { fail(); }
-      });
-      wx.config({...config, debug:false, jsApiList:['updateAppMessageShareData','updateTimelineShareData']});
-    } catch { update('failed'); }
+  function fitReport() {
+    if (!diagnostics.open || !dialog.open) return;
+    report.style.height = 'auto';
+    report.style.height = report.scrollHeight + 'px';
+  }
+
+  function renderStatus(state) {
+    wxState = state;
+    const detail = name => state[name]?.detail || '未执行';
+    const ua = navigator.userAgent;
+    const os = /Android/i.test(ua) ? 'Android' : /iPhone|iPad/i.test(ua) ? 'iOS' : '其他';
+    const version = ua.match(/MicroMessenger\/([\d.]+)/i)?.[1] || '';
+    report.value = [
+      'E·BOOK · ' + (compatibility ? '兼容模式' : '标准模式') + ' · ' + os + ' 微信 ' + version,
+      location.host + (location.search ? ' · 签名含查询参数' : ' · 无查询参数'),
+      '卡片与阅读页 ' + (matches == null ? '未比对' : matches ? '一致' : '不一致'),
+      '书名 ' + (published.title?.length || 0) + ' 字 · 简介 ' + (published.description?.length || 0) + ' 字',
+      '封面 ' + detail('image'),
+      'JS-SDK ' + detail('sdk'),
+      '签名 ' + detail('sign'),
+      'wx.config ' + detail('config'),
+      'checkJsApi ' + detail('support'),
+      '好友 ' + state.apis.friend + ' ' + detail('friend'),
+      '朋友圈 ' + state.apis.timeline + ' ' + detail('timeline'),
+    ].join('\n');
+    fitReport();
+    if (dialog.open && card) guide(hint.dataset.target);
+  }
+
+  if (wechat) {
+    dialog.classList.add('wechat-share');
+    const heading = dialog.querySelector('h2');
+    heading.tabIndex = -1;
+    heading.setAttribute('autofocus', '');
+    codeButton.textContent = '海报与二维码';
+  }
+  if (publicWechat) {
+    diagnostics.hidden = false;
+    diagnostics.ontoggle = () => {
+      if (!diagnostics.open) return;
+      fitReport();
+      diagnostics.scrollIntoView({block:'nearest'});
+    };
+    if (compatibility) switchMode.textContent = '切换到标准模式';
+    document.getElementById('reloadShare').onclick = () =>
+      openWechat(published.url, hint.dataset.target || 'friend', compatibility);
+    switchMode.onclick = () => openWechat(published.url, hint.dataset.target || 'friend', !compatibility);
+    document.getElementById('copyShareDiagnostics').onclick = async event => {
+      const button = event.currentTarget;
+      button.textContent = await window.EBookDialogs.copy(report) ? '已复制' : '请长按复制';
+      setTimeout(() => { button.textContent = '复制诊断'; }, 2000);
+    };
+    configureWechatShare(publicKey, published, compatibility, cover, renderStatus);
   }
 
   function payload() {
@@ -104,38 +165,49 @@ document.addEventListener('DOMContentLoaded', () => {
 
   async function refresh() {
     const id = ++generation;
-    if (!dialog.open) return;
     card = null;
+    if (!dialog.open) {
+      diagnostics.open = false;
+      document.getElementById('shareQrImage').replaceChildren();
+      return;
+    }
     qr.hidden = apps.hidden = email.hidden = true;
-    friend.disabled = timeline.disabled = true;
+    friend.disabled = timeline.disabled = codeButton.disabled = true;
     preview.hidden = true;
-    hint.dataset.target = '';
+    hint.dataset.target = publicWechat ? intent?.target || 'friend' : '';
+    if (wxState) {
+      matches = null;
+      renderStatus(wxState);
+    }
     message('正在读取已发布画册…');
-    const key = new URL(input.value).pathname.split('/')[3];
     try {
+      const key = new URL(input.value).pathname.split('/')[3];
+      if (!uuid.test(key)) throw Error();
       const response = await fetch('/ebook/api/read/' + key + '/card/', {cache:'no-store'});
       if (!response.ok) throw Error();
       const data = await response.json();
       if (id !== generation) return;
+      if (data.url !== 'https://ebook.joysundigitech.com/ebook/read/' + key + '/') throw Error();
       card = data;
       input.value = data.url;
       preview.querySelector('strong').textContent = data.title;
       preview.querySelector('p').textContent = data.description;
-      const cover = preview.querySelector('img');
       cover.hidden = !data.image;
-      if (data.image) cover.src = data.image;
+      if (data.image && cover.src !== data.image) cover.src = data.image;
       preview.hidden = email.hidden = false;
-      friend.disabled = timeline.disabled = false;
+      friend.disabled = timeline.disabled = codeButton.disabled = false;
       email.href = 'mailto:?subject=' + encodeURIComponent(data.title) + '&body=' +
         encodeURIComponent(data.description + '\n' + data.url);
-      apps.hidden = !navigator.share || Boolean(navigator.canShare && !navigator.canShare(payload()));
+      apps.hidden = wechat || !navigator.share || Boolean(navigator.canShare && !navigator.canShare(payload()));
       message('');
-      if (wechat && publicKey && ['#friend','#timeline'].includes(location.hash)) {
-        hint.dataset.target = location.hash.slice(1);
-        guide(hint.dataset.target);
+      if (publicWechat) {
+        matches = Object.keys(published).every(name => published[name] === data[name]);
+        renderStatus(wxState);
+      } else if (wechat) {
+        message('选择微信好友或朋友圈后，将打开这本画册的公开阅读页。');
       }
     } catch {
-      if (id === generation) message('无法获取分享卡片，请检查画册是否仍在发布中。');
+      if (id === generation) message('无法获取分享卡片，请检查画册是否仍在发布中。', true);
     }
   }
   new MutationObserver(refresh).observe(dialog, {attributes:true, attributeFilter:['open']});
@@ -143,9 +215,7 @@ document.addEventListener('DOMContentLoaded', () => {
   async function send(target) {
     if (!card) return;
     if (target && wechat) {
-      if (!publicKey || new URL(card.url).origin !== location.origin) {
-        return location.assign(card.url + '#' + target);
-      }
+      if (!publicWechat) return openWechat(card.url, target);
       hint.dataset.target = target;
       guide(target);
       return;
@@ -160,20 +230,38 @@ document.addEventListener('DOMContentLoaded', () => {
   apps.onclick = () => send();
   friend.onclick = () => send('friend');
   timeline.onclick = () => send('timeline');
-  function showCode() {
+  async function showCode() {
     if (!qr.hidden) { qr.hidden = true; return; }
+    if (!card) return;
     const code = ebookShareQr(0, 'M');
-    code.addData(input.value);
+    code.addData(card.url);
     code.make();
-    const image = new Image();
-    image.alt = '画册分享二维码';
-    image.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(code.createSvgTag(4,12));
-    document.getElementById('shareQrImage').replaceChildren(image);
+    const slot = document.getElementById('shareQrImage');
+    const note = qr.querySelector('p');
+    const id = generation;
+    slot.replaceChildren();
+    note.textContent = '正在生成海报…';
     qr.hidden = false;
+    let image;
+    if (wechat) {
+      try { image = await createSharePoster(card, code); }
+      catch { /* A plain QR still works if the cover cannot be drawn. */ }
+    }
+    if (id !== generation || qr.hidden) return;
+    if (image) {
+      image.className = 'share-poster';
+      note.textContent = '长按海报保存或转发，收件人可识别二维码阅读。';
+    } else {
+      image = new Image();
+      image.alt = '画册分享二维码';
+      image.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(code.createSvgTag(4,16));
+      note.textContent = '用微信扫码打开画册。';
+    }
+    slot.replaceChildren(image);
+    qr.scrollIntoView({block:'nearest'});
   }
-  document.getElementById('shareCode').onclick = showCode;
-  configure();
-  if (wechat && publicKey && ['#friend','#timeline'].includes(location.hash)) {
+  codeButton.onclick = showCode;
+  if (intent) {
     input.value = location.origin + location.pathname;
     dialog.showModal();
   }

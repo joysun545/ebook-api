@@ -11,6 +11,8 @@
 <meta name="twitter:title" content="{{ share_preview.title }}">
 {% if share_preview.image %}
 <meta property="og:image" content="{{ share_preview.image }}">
+<meta property="og:image:secure_url" content="{{ share_preview.image }}">
+<link rel="image_src" href="{{ share_preview.image }}">
 <meta property="og:image:type" content="image/jpeg">
 <meta property="og:image:width" content="{{ share_preview.size }}">
 <meta property="og:image:height" content="{{ share_preview.size }}">
@@ -352,6 +354,33 @@ html.ebook-fullscreen-scene #reader::backdrop {
 #cardPreview img { width:68px; height:80px; object-fit:contain; }
 #cardPreview p, #shareHint { font-size:14px; line-height:1.5; margin:4px 0; }
 #shareQr img { margin:auto; }
+#shareQr img.share-poster { width:320px; max-width:100%; height:auto; -webkit-touch-callout:default; }
+#shareDialog.wechat-share[open] {
+  display:grid;
+  grid-template-columns:minmax(0,1fr) auto;
+  gap:12px 8px;
+  padding:20px;
+  max-height:90vh;
+  max-height:90dvh;
+  overscroll-behavior:contain;
+}
+.wechat-share > :is(h2,p,#webShareChannels,#closeShare) { grid-column:1/-1; margin:0; }
+.wechat-share > h2 { order:1; font-size:21px; outline:none; }
+.wechat-share > #webShareChannels { order:2; }
+.wechat-share > :is(#shareUrl,#copyUrl) { order:3; font-size:13px; }
+.ebook-standard-web .wechat-share #shareUrl { min-width:0; margin:0; color:#52645b; }
+.wechat-share > p { order:4; color:#52645b; font-size:13px; }
+.wechat-share > #closeShare { order:5; }
+.wechat-share #shareHint { margin:0; }
+.wechat-share #webShareChannels [aria-pressed="true"] { background:#28533f; color:white; border-color:#28533f; }
+#wxShareDiagnostics { grid-column:1/-1; margin:4px 0 0; border-top:1px solid var(--line); padding-top:10px; font-size:13px; }
+#wxShareDiagnostics summary { cursor:pointer; font-weight:600; padding:4px 0; color:#28533f; }
+#wxShareDiagnostics textarea {
+  width:100%; color:inherit; margin:8px 0; padding:10px; border:0; border-radius:8px;
+  font:12px/1.55 monospace; background:#f3f6f1; resize:vertical; overflow-wrap:anywhere;
+}
+#wxShareDiagnostics button { padding:8px 12px; min-height:38px; }
+#wxShareDiagnostics p { margin:10px 0; line-height:1.5; }
 </style>
 <script>
 const ebookShareQr = (() => {
@@ -2939,6 +2968,243 @@ document.addEventListener('DOMContentLoaded', () => {
   }).observe(reader, {attributes: true, attributeFilter: ['hidden']});
 }, {once: true});
 
+// One SDK configuration per public reader document. The two API families must
+// never compete for the same menu event. Switching modes reloads the reader.
+function configureWechatShare(key, card, compatibility, cover, render) {
+  const signedUrl = location.href.split('#')[0];
+  const apis = compatibility
+    ? {friend:'onMenuShareAppMessage', timeline:'onMenuShareTimeline'}
+    : {friend:'updateAppMessageShareData', timeline:'updateTimelineShareData'};
+  const state = {apis, compatibility};
+  const timers = {};
+  const settled = name => state[name] && state[name].status !== 'pending';
+
+  function record(name, status, detail, timeout = 0) {
+    clearTimeout(timers[name]);
+    state[name] = {status, detail};
+    if (timeout) timers[name] = setTimeout(() => record(name, 'failed', '等待超时'), timeout);
+    render(state);
+  }
+
+  // Keep diagnostics local and allowlist messages. A raw callback can contain
+  // a full URL, signed parameters or other identifying data.
+  function reason(result) {
+    const msg = String(result?.errMsg || result?.err_msg || '').replace(/_/g, ' ');
+    const known = msg.match(/invalid url domain|invalid signature|invalid appid|invalid url|permission denied|no permission to execute|access denied|function not exist|not support(?:ed)?|system error|cancel/i);
+    return known ? known[0].toLowerCase() : '接口调用失败';
+  }
+
+  function sdk() {
+    record('sdk', 'pending', '加载中');
+    return new Promise(resolve => {
+      function failed(detail) {
+        record('sdk', 'failed', detail);
+        resolve(null);
+      }
+      timers.sdk = setTimeout(() => failed('脚本加载超时'), 12000);
+      function loaded() {
+        if (settled('sdk')) return;
+        const wx = window.wx;
+        if (!wx?.config || !wx.ready || !wx.error) return failed('接口不完整');
+        record('sdk', 'ok', '已加载');
+        resolve(wx);
+      }
+      if (window.wx?.config) return loaded();
+      const tag = document.createElement('script');
+      tag.src = 'https://res.wx.qq.com/open/js/jweixin-1.6.0.js';
+      tag.onload = loaded;
+      tag.onerror = () => failed('脚本加载失败');
+      document.head.appendChild(tag);
+    });
+  }
+
+  async function signature() {
+    record('sign', 'pending', '请求中', 15000);
+    const path = '/ebook/api/read/' + key + '/signature/?url=' + encodeURIComponent(signedUrl);
+    for (let attempt = 0; attempt < 4; attempt++) {
+      if (settled('sign')) return;
+      const response = await fetch(path, {cache:'no-store', redirect:'error'});
+      const data = await response.json().catch(() => null);
+      if (settled('sign')) return;
+      if (response.status === 503 && data?.retry && attempt < 3) {
+        // A different request is filling the short-lived server ticket cache.
+        await new Promise(resolve => setTimeout(resolve, 700 * (attempt + 1)));
+        continue;
+      }
+      if (!response.ok || !/^wx[0-9a-z]+$/i.test(data?.appId) ||
+          !Number.isInteger(data.timestamp) || !data.nonceStr || !/^[0-9a-f]{40}$/.test(data.signature)) {
+        const errors = {'invalid URL':'网址不匹配', configuration:'服务号未配置', 'ticket unavailable':'票据不可用'};
+        const code = Number.isInteger(data?.wechatCode) ? ' 微信 ' + data.wechatCode : '';
+        return record('sign', 'failed', 'HTTP ' + response.status + ' ' + (errors[data?.error] || '数据异常') + code);
+      }
+      record('sign', 'ok', 'HTTP 200 · AppID 尾号 ' + data.appId.slice(-4));
+      return data;
+    }
+  }
+
+  function bind(wx, target) {
+    const name = apis[target];
+    const data = {title:card.title, link:card.url, imgUrl:card.image};
+    if (target === 'friend') data.desc = card.description;
+    if (typeof wx[name] !== 'function') return record(target, 'failed', '客户端缺少该接口');
+    // The modern API acknowledges metadata. Legacy callbacks happen only
+    // after the user interacts with the native menu, never upon registration.
+    const fail = result => record(target, 'failed', reason(result));
+    try {
+      if (compatibility) {
+        record(target, 'legacy', '已注册，等待菜单事件');
+        wx[name]({...data, type:'link', trigger:() => record(target, 'legacy', '已触发菜单'),
+          success:() => record(target, 'legacy', '菜单返回 ok'),
+          cancel:() => record(target, 'legacy', '已取消转发'), fail});
+      } else {
+        record(target, 'pending', '设置中', 8000);
+        wx[name]({...data, fail, cancel:fail, success:() => {
+          if (!settled(target) && state.config.status === 'ok') record(target, 'ok', '设置返回 ok');
+        }});
+      }
+    } catch { record(target, 'failed', '接口异常'); }
+  }
+
+  function checkSupport(wx) {
+    if (!wx.checkJsApi) return;
+    record('support', 'pending', '查询中', 5000);
+    try {
+      wx.checkJsApi({
+        jsApiList:Object.values(apis),
+        success:result => {
+          const supported = target => {
+            const value = result?.checkResult?.[apis[target]];
+            if (value === false || value === 'false') {
+              if (state[target]?.status !== 'failed') record(target, 'failed', '客户端不支持该接口');
+              return '不支持';
+            }
+            return value === true || value === 'true' ? '支持' : '未知';
+          };
+          record('support', 'ok', '好友' + supported('friend') + ' · 朋友圈' + supported('timeline'));
+        },
+        fail:result => record('support', 'failed', reason(result)),
+      });
+    } catch { record('support', 'failed', '能力查询异常'); }
+  }
+
+  function start(wx, config) {
+    if (!config) return;
+    if (signedUrl !== location.href.split('#')[0]) return record('config', 'failed', '阅读网址已变化');
+    record('config', 'pending', '等待 wx.ready', 10000);
+    try {
+      wx.error(result => record('config', 'failed', reason(result)));
+      wx.ready(() => {
+        // JS-SDK 1.6 can drain its ready queue even after preVerifyJSAPI fails.
+        if (settled('config')) return;
+        record('config', 'ok', 'wx.ready');
+        bind(wx, 'friend');
+        bind(wx, 'timeline');
+        checkSupport(wx);
+      });
+      wx.config({...config, debug:false, jsApiList:[...Object.values(apis), 'checkJsApi']});
+    } catch {
+      if (state.config.status !== 'failed') record('config', 'failed', '配置异常');
+    }
+  }
+
+  if (!card.title || !card.description || !card.image?.startsWith(card.url + 'cover/') ||
+      card.url !== location.origin + location.pathname) {
+    return record('config', 'failed', '公开画册资料不完整或网址不符');
+  }
+  record('image', 'pending', '加载中', 15000);
+  cover.onload = () => record('image', 'ok', cover.naturalWidth + ' × ' + cover.naturalHeight);
+  cover.onerror = () => record('image', 'failed', '封面加载失败');
+  cover.src = card.image;
+  Promise.all([
+    sdk().catch(() => record('sdk', 'failed', '脚本加载异常')),
+    signature().catch(() => record('sign', 'failed', '请求异常')),
+  ]).then(([wx, config]) => { if (wx) start(wx, config); });
+}
+
+// Compose a temporary, long-pressable poster in the browser. No uploads or third-party assets.
+async function createSharePoster(card, code) {
+  const page = new URL(card.url, location.href);
+  const image = new URL(card.image, location.href);
+  if (page.origin !== location.origin || !/^\/ebook\/read\/[\da-f-]{36}\/$/i.test(page.pathname) ||
+      image.origin !== page.origin || !image.pathname.startsWith(page.pathname + 'cover/')) {
+    throw Error('封面地址不匹配');
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 8000);
+  const cover = new Image();
+  try {
+    const response = await fetch(image, {mode:'same-origin', redirect:'error', signal:controller.signal});
+    if (!response.ok) throw Error('封面不可用');
+    cover.src = URL.createObjectURL(await response.blob());
+    try { await cover.decode(); } finally { URL.revokeObjectURL(cover.src); }
+  } finally { clearTimeout(timer); }
+
+  const canvas = document.createElement('canvas');
+  const ctx = canvas.getContext('2d');
+  const ink = '#153e32', gold = '#caa66c';
+  const titleFont = 'bold 56px "Songti SC", "Noto Serif CJK SC", serif';
+  const bodyFont = '36px sans-serif';
+  function lines(text, font, limit) {
+    ctx.font = font;
+    const rows = [''];
+    for (const char of text.trim().replace(/\s+/g, ' ')) {
+      const i = rows.length - 1;
+      if (ctx.measureText(rows[i] + char).width <= 786) rows[i] += char;
+      else if (rows.length < limit) rows.push(char);
+      else { rows[i] = Array.from(rows[i]).slice(0, -1).join('') + '…'; break; }
+    }
+    return rows;
+  }
+  const title = lines(card.title, titleFont, 3);
+  const description = lines(card.description, bodyFont, 4);
+  const footer = 795 + title.length * 76 + description.length * 54;
+  canvas.width = 900;
+  canvas.height = footer + 490;
+  function rect(color, x, y, w, h) {
+    ctx.fillStyle = color;
+    ctx.fillRect(x, y, w, h);
+  }
+  function label(text, font, color, x, y, align = 'left') {
+    ctx.fillStyle = color;
+    ctx.font = font;
+    ctx.textAlign = align;
+    ctx.fillText(text, x, y);
+  }
+  rect('#faf8f0', 0, 0, 900, canvas.height);
+  rect(ink, 0, 0, 900, 422);
+  label('E·BOOK', 'bold 50px Georgia, serif', '#fffdf7', 56, 80);
+  rect(gold, 300, 61, 345, 2);
+  label('企业画册', '38px sans-serif', '#fffdf7', 844, 77, 'right');
+  ctx.shadowColor = 'rgba(19,39,30,.22)';
+  ctx.shadowBlur = 32;
+  ctx.shadowOffsetY = 16;
+  ctx.drawImage(cover, 150, 124, 600, 600);
+  ctx.shadowColor = 'transparent';
+  title.forEach((row, i) => label(row, titleFont, ink, 450, 820 + i * 76, 'center'));
+  description.forEach((row, i) => label(row, bodyFont, '#52645b', 450, 810 + title.length * 76 + i * 54, 'center'));
+  rect(gold, 56, footer, 788, 2);
+  rect(gold, 56, footer + 138, 76, 6);
+  label('在线阅读', 'bold 56px sans-serif', ink, 56, footer + 237);
+  label('长按识别二维码', '36px sans-serif', '#52645b', 56, footer + 310);
+
+  // Integer module boundaries with at least four clear modules on every side.
+  const count = code.getModuleCount();
+  const unit = Math.floor(405 / (count + 8));
+  const inset = Math.floor((405 - count * unit) / 2);
+  rect('#fff', 439, footer + 42, 405, 405);
+  ctx.fillStyle = '#000';
+  for (let y = 0; y < count; y++) {
+    for (let x = 0; x < count; x++) {
+      if (code.isDark(y, x)) ctx.fillRect(439 + inset + x * unit, footer + 42 + inset + y * unit, unit, unit);
+    }
+  }
+  const poster = new Image();
+  poster.alt = card.title + ' · 长按识别二维码阅读';
+  poster.src = canvas.toDataURL('image/png');
+  await poster.decode();
+  return poster;
+}
+
 document.addEventListener('DOMContentLoaded', () => {
   const publicKey = location.pathname.match(/^\/ebook\/read\/([0-9a-f-]{36})\/$/i)?.[1];
   const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
@@ -2982,61 +3248,122 @@ document.addEventListener('DOMContentLoaded', () => {
   const preview = document.getElementById('cardPreview');
   const friend = document.getElementById('shareToWeChat');
   const timeline = document.getElementById('shareTimeline');
-  let card, generation = 0;
-  let sdkState = 'loading';
+  const cover = preview.querySelector('img');
+  const diagnostics = document.getElementById('wxShareDiagnostics');
+  const report = diagnostics.querySelector('textarea');
+  const switchMode = document.getElementById('switchShareMode');
+  const codeButton = document.getElementById('shareCode');
+  const meta = name => document.querySelector('meta[property="og:' + name + '"]')?.content;
+  const published = {title:meta('title'), description:meta('description'), url:meta('url'), image:meta('image')};
+  const publicWechat = wechat && publicKey && published.url === location.origin + location.pathname;
+  let card, generation = 0, wxState, matches;
+  const intentKey = 'ebook.wechat.share';
+  const intent = publicWechat && readIntent();
+  const compatibility = Boolean(intent?.compatibility);
 
-  function message(text) {
+  // Keep the outgoing link free of UI flags. Only this tab can consume the
+  // short-lived intent. Older links and cross-origin readers still support hashes.
+  function readIntent() {
+    try {
+      const value = sessionStorage.getItem(intentKey);
+      sessionStorage.removeItem(intentKey);
+      const item = JSON.parse(value);
+      if (item?.url === published.url && Date.now() < item.until &&
+          ['friend','timeline'].includes(item.target)) return item;
+    } catch { /* Storage disabled in this WebView. */ }
+    const match = location.hash.match(/^#(friend|timeline)(-compat)?$/);
+    return match && {target:match[1], compatibility:Boolean(match[2])};
+  }
+
+  function openWechat(url, target, compat = false) {
+    let destination = url;
+    try {
+      if (new URL(url).origin !== location.origin) throw Error();
+      sessionStorage.setItem(intentKey, JSON.stringify({url,target,compatibility:compat,until:Date.now()+60000}));
+    } catch {
+      destination += '#' + target + (compat ? '-compat' : '');
+    }
+    if (url === location.href.split('#')[0]) {
+      if (destination !== url) location.hash = destination.split('#')[1];
+      location.reload();
+    } else location.assign(destination);
+  }
+
+  function message(text, failed = false) {
+    hint.classList.toggle('error', failed);
     hint.textContent = text;
     hint.hidden = !text;
   }
 
   function guide(target) {
-    const action = target === 'timeline' ? '分享到朋友圈' : '发送给朋友';
-    const status = sdkState === 'ready' ? '' : sdkState === 'loading'
-      ? '正在配置微信卡片…' : '微信卡片配置未完成，可复制链接分享。';
-    message(status + '点击微信右上角“…”选择“' + action + '”。');
+    if (!wxState || !target) return;
+    friend.setAttribute('aria-pressed', String(target === 'friend'));
+    timeline.setAttribute('aria-pressed', String(target === 'timeline'));
+    if (!matches) return message('画册资料已变化，请在微信分享诊断中重新检测。', true);
+    const action = target === 'timeline' ? '分享到朋友圈' : '转发给朋友';
+    const stages = ['sdk','sign','config','image',target];
+    const failed = stages.map(name => wxState[name]).find(step => step?.status === 'failed');
+    if (failed) return message('卡片未就绪（' + failed.detail + '），请查看微信分享诊断。', true);
+    if (stages.some(name => !['ok','legacy'].includes(wxState[name]?.status))) {
+      return message('正在设置微信分享卡片，请稍候…');
+    }
+    const status = compatibility ? '已启用兼容模式。' : '微信已接收分享资料。';
+    message(status + '请点右上角“…”选择“' + action + '”，发送前核对预览。');
   }
 
-  // Configure only the public document. A studio URL must never become the shared link.
-  async function configure() {
-    const meta = name => document.querySelector('meta[property="og:' + name + '"]')?.content;
-    if (!wechat || !publicKey || !meta('url')) return;
-    // Legacy links can still be read on their original host. Only sign the registered host.
-    if (new URL(meta('url')).origin !== location.origin) return;
-    function update(state) {
-      sdkState = state;
-      if (dialog.open && hint.dataset.target) guide(hint.dataset.target);
-    }
-    try {
-      const url = location.href.split('#')[0];
-      const script = new Promise((resolve, reject) => {
-        if (window.wx?.config) return resolve();
-        const tag = document.createElement('script');
-        tag.src = 'https://res.wx.qq.com/open/js/jweixin-1.6.0.js';
-        tag.onload = resolve;
-        tag.onerror = reject;
-        document.head.appendChild(tag);
-      });
-      const [response] = await Promise.all([
-        fetch('/ebook/api/read/' + publicKey + '/signature/?url=' + encodeURIComponent(url)),
-        script,
-      ]);
-      if (!response.ok) throw Error();
-      const config = await response.json();
-      const wx = window.wx;
-      wx.error(() => update('failed'));
-      wx.ready(() => {
-        const data = {title:meta('title'), link:meta('url'), imgUrl:meta('image')};
-        let pending = 2;
-        const success = () => { if (!--pending) update('ready'); };
-        const fail = () => update('failed');
-        try {
-          wx.updateAppMessageShareData({...data, desc:meta('description'), success, fail});
-          wx.updateTimelineShareData({...data, success, fail});
-        } catch { fail(); }
-      });
-      wx.config({...config, debug:false, jsApiList:['updateAppMessageShareData','updateTimelineShareData']});
-    } catch { update('failed'); }
+  function fitReport() {
+    if (!diagnostics.open || !dialog.open) return;
+    report.style.height = 'auto';
+    report.style.height = report.scrollHeight + 'px';
+  }
+
+  function renderStatus(state) {
+    wxState = state;
+    const detail = name => state[name]?.detail || '未执行';
+    const ua = navigator.userAgent;
+    const os = /Android/i.test(ua) ? 'Android' : /iPhone|iPad/i.test(ua) ? 'iOS' : '其他';
+    const version = ua.match(/MicroMessenger\/([\d.]+)/i)?.[1] || '';
+    report.value = [
+      'E·BOOK · ' + (compatibility ? '兼容模式' : '标准模式') + ' · ' + os + ' 微信 ' + version,
+      location.host + (location.search ? ' · 签名含查询参数' : ' · 无查询参数'),
+      '卡片与阅读页 ' + (matches == null ? '未比对' : matches ? '一致' : '不一致'),
+      '书名 ' + (published.title?.length || 0) + ' 字 · 简介 ' + (published.description?.length || 0) + ' 字',
+      '封面 ' + detail('image'),
+      'JS-SDK ' + detail('sdk'),
+      '签名 ' + detail('sign'),
+      'wx.config ' + detail('config'),
+      'checkJsApi ' + detail('support'),
+      '好友 ' + state.apis.friend + ' ' + detail('friend'),
+      '朋友圈 ' + state.apis.timeline + ' ' + detail('timeline'),
+    ].join('\n');
+    fitReport();
+    if (dialog.open && card) guide(hint.dataset.target);
+  }
+
+  if (wechat) {
+    dialog.classList.add('wechat-share');
+    const heading = dialog.querySelector('h2');
+    heading.tabIndex = -1;
+    heading.setAttribute('autofocus', '');
+    codeButton.textContent = '海报与二维码';
+  }
+  if (publicWechat) {
+    diagnostics.hidden = false;
+    diagnostics.ontoggle = () => {
+      if (!diagnostics.open) return;
+      fitReport();
+      diagnostics.scrollIntoView({block:'nearest'});
+    };
+    if (compatibility) switchMode.textContent = '切换到标准模式';
+    document.getElementById('reloadShare').onclick = () =>
+      openWechat(published.url, hint.dataset.target || 'friend', compatibility);
+    switchMode.onclick = () => openWechat(published.url, hint.dataset.target || 'friend', !compatibility);
+    document.getElementById('copyShareDiagnostics').onclick = async event => {
+      const button = event.currentTarget;
+      button.textContent = await window.EBookDialogs.copy(report) ? '已复制' : '请长按复制';
+      setTimeout(() => { button.textContent = '复制诊断'; }, 2000);
+    };
+    configureWechatShare(publicKey, published, compatibility, cover, renderStatus);
   }
 
   function payload() {
@@ -3045,38 +3372,49 @@ document.addEventListener('DOMContentLoaded', () => {
 
   async function refresh() {
     const id = ++generation;
-    if (!dialog.open) return;
     card = null;
+    if (!dialog.open) {
+      diagnostics.open = false;
+      document.getElementById('shareQrImage').replaceChildren();
+      return;
+    }
     qr.hidden = apps.hidden = email.hidden = true;
-    friend.disabled = timeline.disabled = true;
+    friend.disabled = timeline.disabled = codeButton.disabled = true;
     preview.hidden = true;
-    hint.dataset.target = '';
+    hint.dataset.target = publicWechat ? intent?.target || 'friend' : '';
+    if (wxState) {
+      matches = null;
+      renderStatus(wxState);
+    }
     message('正在读取已发布画册…');
-    const key = new URL(input.value).pathname.split('/')[3];
     try {
+      const key = new URL(input.value).pathname.split('/')[3];
+      if (!uuid.test(key)) throw Error();
       const response = await fetch('/ebook/api/read/' + key + '/card/', {cache:'no-store'});
       if (!response.ok) throw Error();
       const data = await response.json();
       if (id !== generation) return;
+      if (data.url !== 'https://ebook.joysundigitech.com/ebook/read/' + key + '/') throw Error();
       card = data;
       input.value = data.url;
       preview.querySelector('strong').textContent = data.title;
       preview.querySelector('p').textContent = data.description;
-      const cover = preview.querySelector('img');
       cover.hidden = !data.image;
-      if (data.image) cover.src = data.image;
+      if (data.image && cover.src !== data.image) cover.src = data.image;
       preview.hidden = email.hidden = false;
-      friend.disabled = timeline.disabled = false;
+      friend.disabled = timeline.disabled = codeButton.disabled = false;
       email.href = 'mailto:?subject=' + encodeURIComponent(data.title) + '&body=' +
         encodeURIComponent(data.description + '\n' + data.url);
-      apps.hidden = !navigator.share || Boolean(navigator.canShare && !navigator.canShare(payload()));
+      apps.hidden = wechat || !navigator.share || Boolean(navigator.canShare && !navigator.canShare(payload()));
       message('');
-      if (wechat && publicKey && ['#friend','#timeline'].includes(location.hash)) {
-        hint.dataset.target = location.hash.slice(1);
-        guide(hint.dataset.target);
+      if (publicWechat) {
+        matches = Object.keys(published).every(name => published[name] === data[name]);
+        renderStatus(wxState);
+      } else if (wechat) {
+        message('选择微信好友或朋友圈后，将打开这本画册的公开阅读页。');
       }
     } catch {
-      if (id === generation) message('无法获取分享卡片，请检查画册是否仍在发布中。');
+      if (id === generation) message('无法获取分享卡片，请检查画册是否仍在发布中。', true);
     }
   }
   new MutationObserver(refresh).observe(dialog, {attributes:true, attributeFilter:['open']});
@@ -3084,9 +3422,7 @@ document.addEventListener('DOMContentLoaded', () => {
   async function send(target) {
     if (!card) return;
     if (target && wechat) {
-      if (!publicKey || new URL(card.url).origin !== location.origin) {
-        return location.assign(card.url + '#' + target);
-      }
+      if (!publicWechat) return openWechat(card.url, target);
       hint.dataset.target = target;
       guide(target);
       return;
@@ -3101,20 +3437,38 @@ document.addEventListener('DOMContentLoaded', () => {
   apps.onclick = () => send();
   friend.onclick = () => send('friend');
   timeline.onclick = () => send('timeline');
-  function showCode() {
+  async function showCode() {
     if (!qr.hidden) { qr.hidden = true; return; }
+    if (!card) return;
     const code = ebookShareQr(0, 'M');
-    code.addData(input.value);
+    code.addData(card.url);
     code.make();
-    const image = new Image();
-    image.alt = '画册分享二维码';
-    image.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(code.createSvgTag(4,12));
-    document.getElementById('shareQrImage').replaceChildren(image);
+    const slot = document.getElementById('shareQrImage');
+    const note = qr.querySelector('p');
+    const id = generation;
+    slot.replaceChildren();
+    note.textContent = '正在生成海报…';
     qr.hidden = false;
+    let image;
+    if (wechat) {
+      try { image = await createSharePoster(card, code); }
+      catch { /* A plain QR still works if the cover cannot be drawn. */ }
+    }
+    if (id !== generation || qr.hidden) return;
+    if (image) {
+      image.className = 'share-poster';
+      note.textContent = '长按海报保存或转发，收件人可识别二维码阅读。';
+    } else {
+      image = new Image();
+      image.alt = '画册分享二维码';
+      image.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(code.createSvgTag(4,16));
+      note.textContent = '用微信扫码打开画册。';
+    }
+    slot.replaceChildren(image);
+    qr.scrollIntoView({block:'nearest'});
   }
-  document.getElementById('shareCode').onclick = showCode;
-  configure();
-  if (wechat && publicKey && ['#friend','#timeline'].includes(location.hash)) {
+  codeButton.onclick = showCode;
+  if (intent) {
     input.value = location.origin + location.pathname;
     dialog.showModal();
   }
@@ -3145,10 +3499,18 @@ document.addEventListener('DOMContentLoaded', () => {
 <section id="reader" hidden><div class="readerbar"><button id="closeReader">← 返回</button><strong id="readTitle"></strong><button id="tocToggle">目录</button><button id="zoomOut">−</button><button id="zoomIn">＋</button><button id="zoomReset">复位</button><span id="layoutToggle">自动阅读布局</span></div><div id="toc" hidden></div><div id="readViewport"><div id="readStage"></div></div><div class="readerfooter"><button id="prev">← 上一页</button><span id="readProgress"></span><button id="next">下一页 →</button><button type="button" id="readerShare" hidden>分享</button><button type="button" id="readerFullscreen" aria-pressed="false">全屏阅读</button></div><p id="readHint"></p></section>
 <dialog id="bindingDialog" class="bf-binding-dialog"><h2>成书规则确认</h2><label><input id="bindingFront" type="checkbox">在封面后插入纯白封二（不替换第二张图片）</label><label><input id="bindingBack" type="checkbox">在封底前插入纯白封三（不替换倒数第二张图片）</label><pre id="bindingSummary"></pre><div id="bindingRows"></div><div class="actions"><button id="bindingCancel">返回继续编辑</button><button id="bindingAccept" class="primary">确认规则并发布</button></div></dialog><dialog id="backgroundDialog"><div class="dialogHead"><h2>背景素材库</h2><button id="closeBackground">关闭</button></div><div id="backgroundLibrary"></div></dialog><dialog id="readerShareSignIn" aria-labelledby="readerShareSignInTitle"><h2 id="readerShareSignInTitle">请先使用微信登录，再分享这本画册</h2><a class="button primary" href="/ebook/?login=1">微信登录</a><form method="dialog"><button>关闭</button></form></dialog><dialog id="shareDialog"><h2>分享这本电子书</h2><p>访客无需登录。试用或权限到期后，分享链接同步冻结。</p><input id="shareUrl" readonly><button id="copyUrl">复制链接</button><div id="webShareChannels" class="share-channels">
   <section id="cardPreview"><img alt="画册封面" hidden><section><strong></strong><p></p></section></section>
+  <p id="shareHint" role="status" hidden></p>
   <button type="button" id="shareToWeChat">微信好友</button>
   <button type="button" id="shareTimeline">微信朋友圈</button>
   <button type="button" id="shareToApps" hidden>系统分享</button>
   <button type="button" id="shareCode">分享二维码</button>
   <a id="shareByEmail" class="button">邮件分享</a>
-  <p id="shareHint" role="status" hidden></p>
-  <div id="shareQr" hidden><p>微信扫码打开画册后，点击右上角“…”分享。</p><div id="shareQrImage"></div></div></div><button id="closeShare">关闭</button></dialog><div id="toast" role="status" hidden></div><script src="{% static 'ebook/identity.js' %}?v=040" defer></script><script src="{% static 'ebook/design-core.js' %}?v=ER1" defer></script><script src="{% static 'ebook/background-library.js' %}?v=ER1&shelf=webview3" defer></script><script src="{% static 'ebook/app.js' %}?v=share1&shelf=webview3" defer></script><script src="{% static 'ebook/editor-design.js' %}?v=BF1" defer></script><script src="{% static 'ebook/book-structure.js' %}?v=BF1&turn=closed1&assets=share1" defer></script><script src="{% static 'ebook/book-reader.js' %}?v=sound2&turn=closed1&assets=share1" defer></script><script src="{% static 'ebook/book-binding-editor.js' %}?v=BF1" defer></script></body></html>
+  <details id="wxShareDiagnostics" hidden>
+    <summary>微信分享诊断</summary>
+    <textarea aria-label="微信分享诊断结果" readonly rows="10"></textarea>
+    <button type="button" id="copyShareDiagnostics">复制诊断</button>
+    <button type="button" id="reloadShare">重新检测</button>
+    <p>如果微信预览仍只有网址，可切换模式后再试。切换会重新打开画册。</p>
+    <button type="button" id="switchShareMode">切换到兼容模式</button>
+  </details>
+  <div id="shareQr" hidden><p>用微信扫码打开画册。</p><div id="shareQrImage"></div></div></div><button id="closeShare">关闭</button></dialog><div id="toast" role="status" hidden></div><script src="{% static 'ebook/identity.js' %}?v=040" defer></script><script src="{% static 'ebook/design-core.js' %}?v=ER1" defer></script><script src="{% static 'ebook/background-library.js' %}?v=ER1&shelf=webview3" defer></script><script src="{% static 'ebook/app.js' %}?v=share1&shelf=webview3" defer></script><script src="{% static 'ebook/editor-design.js' %}?v=BF1" defer></script><script src="{% static 'ebook/book-structure.js' %}?v=BF1&turn=closed1&assets=share1" defer></script><script src="{% static 'ebook/book-reader.js' %}?v=sound2&turn=closed1&assets=share1" defer></script><script src="{% static 'ebook/book-binding-editor.js' %}?v=BF1" defer></script></body></html>

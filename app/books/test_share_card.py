@@ -1,7 +1,10 @@
 import hashlib
+from io import BytesIO
 from unittest.mock import patch
 
+from django.core.files.base import ContentFile
 from django.test import Client, SimpleTestCase, override_settings
+from PIL import Image
 from .design_rules import settings
 
 HOST = 'ebook.joysundigitech.com'
@@ -25,10 +28,13 @@ class ShareCardTests(SimpleTestCase):
         self.assertEqual(response.status_code, 200)
         card = response.json()
         self.assertEqual(card['url'], URL)
-        self.assertEqual(card['image'], URL + 'cover/' + KEY + '/')
+        self.assertEqual(card['image'], URL + 'cover/' + KEY + '.jpg')
         self.assertEqual(card['title'], '产品目录')
         self.assertEqual(card['description'], '新品 & 详情')
-        self.assertContains(self.client.get(URL, secure=True), '新品 &amp; 详情')
+        reader = self.client.get(URL, secure=True)
+        self.assertContains(reader, '新品 &amp; 详情')
+        self.assertContains(reader, 'property="og:image:secure_url" content="' + card['image'] + '"')
+        self.assertContains(reader, 'id="wxShareDiagnostics"', count=1)
         del book.published['settings']['description']
         self.assertIn('2 页', self.client.get(API + 'card/', secure=True).json()['description'])
 
@@ -42,7 +48,7 @@ class ShareCardTests(SimpleTestCase):
         for client in (self.client, legacy):
             card = client.get(API + 'card/', secure=True).json()
             self.assertEqual(card['url'], URL)
-            self.assertEqual(card['image'], URL + 'cover/' + KEY + '/')
+            self.assertEqual(card['image'], URL + 'cover/' + KEY + '.jpg')
             reader = client.get(f'/ebook/read/{KEY}/', secure=True)
             self.assertContains(reader, f'property="og:url" content="{URL}"')
             self.assertContains(reader, f'property="og:image" content="{card["image"]}"')
@@ -74,6 +80,35 @@ class ShareCardTests(SimpleTestCase):
         response = self.client.get(API + 'card/', secure=True)
         self.assertEqual(response.status_code, 404)
         self.assertNotIn('image', response.json())
+        self.assertEqual(self.client.get(URL + 'cover/' + KEY + '.jpg', secure=True).status_code, 404)
+
+    @patch('books.share_preview.Asset.objects.filter')
+    @patch('books.share_preview.published_book')
+    def test_jpeg_and_legacy_preview_are_public_only_for_the_published_cover(self, lookup, assets):
+        lookup.return_value.published = {'pages': [{'asset': KEY}]}
+        source = BytesIO()
+        Image.new('RGB', (80, 120), 'red').save(source, 'WEBP')
+        assets.return_value.first.return_value.image.open.side_effect = lambda _: ContentFile(source.getvalue())
+        for suffix in ('.jpg', '/'):
+            response = self.client.get(URL + 'cover/' + KEY + suffix, secure=True)
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response['Content-Type'], 'image/jpeg')
+            with Image.open(BytesIO(response.content)) as cover:
+                self.assertEqual((cover.format, cover.size), ('JPEG', (600, 600)))
+                self.assertGreater(cover.getpixel((300, 300))[0], 245)
+                self.assertLess(cover.getpixel((300, 300))[1], 10)
+        lookup.return_value.published = {'pages': [{'asset': 'changed'}]}
+        self.assertEqual(self.client.get(URL + 'cover/' + KEY + '.jpg', secure=True).status_code, 404)
+
+    @patch('books.wechat_share.service_credentials', return_value=('wxapp', 'secret'))
+    @patch('books.wechat_share.ticket')
+    def test_safe_ticket_diagnostics(self, ticket, credentials):
+        for reason, extra in [('40164', {'wechatCode': 40164}), ('retry', {'retry': True}),
+                              ('secret?access_token=private', {})]:
+            ticket.side_effect = ValueError(reason)
+            response = self.client.get(API + 'signature/', {'url': URL}, secure=True)
+            self.assertEqual(response.status_code, 503)
+            self.assertEqual(response.json(), {'error': 'ticket unavailable', **extra})
 
     @patch('books.wechat_share.requests.get')
     @patch('books.wechat_share.requests.post')
